@@ -25,9 +25,11 @@ services:
     container_name: dayplan-caddy
     restart: unless-stopped
     environment:
-      APP_DOMAIN: ${APP_DOMAIN:-}
+      # 不能传空字符串：Caddyfile 里 {$APP_DOMAIN:localhost} 只在变量不存在时才用默认值
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
       TLS: ${TLS:-internal}
       LAN_IP: ${LAN_IP:-}
+      DEFAULT_SNI: ${LAN_IP:-${APP_DOMAIN:-localhost}}
     ports:
       - "3501:3501"
     volumes:

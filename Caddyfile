@@ -9,8 +9,8 @@
 {
 	https_port 3501
 	auto_https disable_redirects
-	# 用 IP 访问时浏览器不发域名（SNI），默认给这个 IP 的证书
-	default_sni {$LAN_IP:localhost}
+	# 用 IP 访问时浏览器不发域名（SNI），默认给这个 IP 的证书（compose 里由 LAN_IP / APP_DOMAIN 推出，保证不为空）
+	default_sni {$DEFAULT_SNI:localhost}
 }
 
 {$APP_DOMAIN:localhost} {$LAN_IP} {
