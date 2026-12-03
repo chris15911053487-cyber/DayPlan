@@ -1,0 +1,6 @@
+.env
+node_modules
+.DS_Store
+data/
+# 本机专用的网络设置
+docker-compose.override.yml

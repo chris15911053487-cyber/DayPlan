@@ -1,0 +1,43 @@
+# docker compose up -d --build  →  https://<APP_DOMAIN 或 localhost>:3501
+#
+#   浏览器 ──HTTPS:3501──▶ caddy（加密、证书）──HTTP:3000──▶ app（页面 + 日程存储 + 语音/AI 接口）
+#
+# 只有 caddy 对外开端口；app 的 3000 只在两者的内部网络里可见。
+# 云服务器用域名证书时还要开 80 端口：.env 里加 COMPOSE_FILE=docker-compose.yml:docker-compose.domain.yml
+services:
+  app:
+    build: .
+    image: dayplan:latest
+    container_name: dayplan
+    restart: unless-stopped
+    # 密钥从 .env 读（不打进镜像）；没有 .env 也能启动，只是只能打字
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: 3000
+    volumes:
+      - data:/app/data # 日程（items.json），备份就备份这个卷
+    init: true
+
+  caddy:
+    image: caddy:2
+    container_name: dayplan-caddy
+    restart: unless-stopped
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-}
+      TLS: ${TLS:-internal}
+      LAN_IP: ${LAN_IP:-}
+    ports:
+      - "3501:3501"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # 证书；删了会重新申请，自签时手机要重新信任
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  data:
+  caddy_data:
+  caddy_config:

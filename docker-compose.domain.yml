@@ -1,0 +1,7 @@
+# 云服务器用域名 + Let's Encrypt 证书时叠加这个文件：Let's Encrypt 通过 80 端口验证域名归你所有。
+# 在 .env 里写 COMPOSE_FILE=docker-compose.yml:docker-compose.domain.yml，之后照常 docker compose up -d。
+# 80 端口只用来申请和续期证书，网站仍然在 https://<域名>:3501。
+services:
+  caddy:
+    ports:
+      - "80:80"

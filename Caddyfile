@@ -1,0 +1,31 @@
+# Caddy：挡在 DayPlan 前面的"门卫"，负责 HTTPS 加密，再把请求原样转给 app。
+# 浏览器只在 HTTPS（或 localhost）下给麦克风，所以必须走 HTTPS。
+#
+# 两种用法，都在 .env 里配：
+# - 云服务器：APP_DOMAIN=你的域名，TLS=你的邮箱 → 自动申请并续期 Let's Encrypt 正式证书。
+#   申请时 Let's Encrypt 要从公网访问这台机器的 80 端口（见 docker-compose.domain.yml）。
+# - 本机 / 局域网：不填 APP_DOMAIN，TLS=internal（默认），LAN_IP=电脑的局域网 IP → Caddy 自签证书，
+#   浏览器会提示"不安全"，点继续访问，或在手机上安装 /ca.crt 并信任。
+{
+	https_port 3501
+	auto_https disable_redirects
+	# 用 IP 访问时浏览器不发域名（SNI），默认给这个 IP 的证书
+	default_sni {$LAN_IP:localhost}
+}
+
+{$APP_DOMAIN:localhost} {$LAN_IP} {
+	tls {$TLS:internal}
+
+	# 自签证书时用：下载 Caddy 的根证书装到手机上
+	handle /ca.crt {
+		root * /data/caddy/pki/authorities/local
+		rewrite * /root.crt
+		header Content-Type application/x-x509-ca-cert
+		file_server
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy app:3000
+	}
+}

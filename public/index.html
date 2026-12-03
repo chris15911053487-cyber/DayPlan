@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f7f8fc" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#14161c" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>DayPlan</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234b7cf3'/%3E%3Ctext x='16' y='22' font-size='15' font-family='sans-serif' font-weight='700' fill='white' text-anchor='middle'%3E日%3C/text%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #f7f8fc;
+      --surface: #ffffff;
+      --surface-2: #f3f5fa;
+      --ink: #202535;
+      --ink-2: #4a5263;
+      --muted: #8f96a5;
+      --faint: #c9ced8;
+      --line: #edf0f5;
+      --blue: #4b7cf3;
+      --blue-soft: #edf3ff;
+      --on-blue: #ffffff;
+      --green: #2f9e77;
+      --green-soft: #e8f6f0;
+      --violet: #9168c4;
+      --violet-soft: #f3eefa;
+      --red: #e5566a;
+      --overlay: rgba(28, 35, 51, .32);
+      --inverse: rgba(31, 38, 52, .9);
+      --on-inverse: #ffffff;
+      --shadow: 0 12px 36px rgba(37, 55, 93, .08);
+      --shadow-blue: 0 14px 32px rgba(68, 117, 238, .32);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #14161c;
+        --surface: #1d2028;
+        --surface-2: #262a34;
+        --ink: #e9ecf3;
+        --ink-2: #b9bfcc;
+        --muted: #8a91a0;
+        --faint: #4a505d;
+        --line: #2a2e38;
+        --blue: #6b93f7;
+        --blue-soft: #243152;
+        --on-blue: #ffffff;
+        --green: #4cc196;
+        --green-soft: #1d3a30;
+        --violet: #b393e0;
+        --violet-soft: #33284a;
+        --red: #f0717f;
+        --overlay: rgba(0, 0, 0, .55);
+        --inverse: rgba(240, 242, 247, .94);
+        --on-inverse: #1d2028;
+        --shadow: 0 12px 36px rgba(0, 0, 0, .35);
+        --shadow-blue: 0 14px 32px rgba(40, 80, 200, .4);
+      }
+    }
+    :root[data-theme="dark"] {
+      --bg: #14161c; --surface: #1d2028; --surface-2: #262a34; --ink: #e9ecf3; --ink-2: #b9bfcc;
+      --muted: #8a91a0; --faint: #4a505d; --line: #2a2e38; --blue: #6b93f7; --blue-soft: #243152;
+      --on-blue: #ffffff; --green: #4cc196; --green-soft: #1d3a30; --violet: #b393e0; --violet-soft: #33284a;
+      --red: #f0717f; --overlay: rgba(0, 0, 0, .55); --inverse: rgba(240, 242, 247, .94); --on-inverse: #1d2028;
+      --shadow: 0 12px 36px rgba(0, 0, 0, .35); --shadow-blue: 0 14px 32px rgba(40, 80, 200, .4);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; }
+    body {
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, textarea, select { font: inherit; color: inherit; }
+    button { cursor: pointer; border: 0; background: none; padding: 0; }
+    .num { font-variant-numeric: tabular-nums; }
+
+    .app {
+      max-width: 460px;
+      margin: 0 auto;
+      padding: 18px 16px calc(150px + env(safe-area-inset-bottom));
+    }
+
+    /* 月份标题 */
+    .head { display: flex; align-items: flex-end; justify-content: space-between; padding: 6px 4px 16px; }
+    .head-title { display: flex; align-items: baseline; gap: 8px; }
+    .head-title h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -.8px; }
+    .head-title span { color: var(--muted); font-size: 14px; }
+    .head-actions { display: flex; align-items: center; gap: 6px; }
+    .icon-btn {
+      width: 34px; height: 34px; border-radius: 11px;
+      display: grid; place-items: center;
+      color: var(--ink-2); background: var(--surface);
+      font-size: 19px; line-height: 1;
+    }
+    .today-btn {
+      height: 34px; padding: 0 12px; border-radius: 11px;
+      color: var(--blue); background: var(--surface);
+      font-size: 13px; font-weight: 600;
+    }
+
+    /* 月历 */
+    .calendar { background: var(--surface); border-radius: 22px; padding: 10px 10px 8px; box-shadow: var(--shadow); touch-action: pan-y; }
+    .weekdays, .days { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
+    .weekdays div { color: var(--muted); font-size: 11px; padding: 6px 0 8px; }
+    .weekdays div:nth-child(n+6) { color: var(--faint); }
+    .day {
+      height: 44px; margin: 1px; border-radius: 13px;
+      position: relative; display: grid; place-items: center;
+      color: var(--ink-2); font-size: 14px;
+    }
+    .day.other { color: var(--faint); }
+    .day.today:not(.selected) { color: var(--blue); font-weight: 700; }
+    .day.selected { color: var(--on-blue); background: var(--blue); font-weight: 700; box-shadow: 0 5px 11px rgba(75, 124, 243, .25); }
+    .day .dot { position: absolute; bottom: 5px; width: 4px; height: 4px; border-radius: 50%; background: var(--blue); }
+    .day.other .dot { opacity: .45; }
+    .day.selected .dot { background: var(--on-blue); }
+
+    /* 当日列表 */
+    .day-head { display: flex; align-items: baseline; justify-content: space-between; margin: 24px 4px 10px; }
+    .day-head h2 { margin: 0; font-size: 17px; }
+    .day-head span { color: var(--muted); font-size: 12px; }
+    .list { display: flex; flex-direction: column; gap: 8px; }
+    .item {
+      width: 100%; text-align: left;
+      display: flex; align-items: center; gap: 12px;
+      background: var(--surface); border-radius: 16px; padding: 13px 14px;
+    }
+    .item-time { width: 44px; flex: none; color: var(--muted); font-size: 12px; line-height: 1.35; }
+    .item-time b { display: block; color: var(--ink); font-size: 14px; font-weight: 650; }
+    .item-body { flex: 1; min-width: 0; }
+    .item-title { font-size: 15px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .item-note { color: var(--muted); font-size: 12px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .item.is-done .item-title { color: var(--muted); text-decoration: line-through; }
+    .tag { flex: none; font-size: 10px; font-weight: 600; padding: 3px 7px; border-radius: 7px; }
+    .tag.done { color: var(--green); background: var(--green-soft); }
+    .tag.idea { color: var(--violet); background: var(--violet-soft); }
+    .check {
+      flex: none; width: 22px; height: 22px; border-radius: 50%;
+      border: 1.8px solid var(--faint); display: grid; place-items: center; color: transparent;
+    }
+    .item.is-done .check { border-color: var(--green); background: var(--green); color: var(--on-blue); }
+    .empty { text-align: center; color: var(--muted); font-size: 13px; padding: 26px 12px; background: var(--surface); border-radius: 16px; line-height: 1.7; }
+
+    /* 底部麦克风 */
+    .dock {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+      padding: 16px 16px calc(18px + env(safe-area-inset-bottom));
+      background: linear-gradient(to top, var(--bg) 60%, transparent);
+      pointer-events: none;
+    }
+    .mic {
+      pointer-events: auto;
+      width: 72px; height: 72px; border-radius: 50%;
+      display: grid; place-items: center;
+      color: var(--on-blue); background: var(--blue); box-shadow: var(--shadow-blue);
+      transition: transform .15s, background .2s;
+      touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    }
+    .mic svg { width: 30px; height: 30px; }
+    .mic.recording { transform: scale(1.12); background: var(--red); }
+    .mic.busy { opacity: .6; }
+    .dock-hint { color: var(--muted); font-size: 12px; user-select: none; }
+
+    /* 录音浮层 */
+    .rec {
+      position: fixed; left: 50%; bottom: calc(150px + env(safe-area-inset-bottom)); z-index: 30;
+      transform: translateX(-50%);
+      min-width: 190px; padding: 16px 24px; border-radius: 20px;
+      display: none; flex-direction: column; align-items: center; gap: 8px;
+      color: var(--on-inverse); background: var(--inverse);
+      pointer-events: none;
+    }
+    .rec.show { display: flex; }
+    .rec.cancel { background: var(--red); color: var(--on-blue); }
+    .bars { display: flex; align-items: flex-end; gap: 4px; height: 30px; }
+    .bars span { width: 5px; border-radius: 3px; background: currentColor; opacity: .9; height: 15%; transition: height .1s; }
+    .rec-main { font-size: 14px; font-weight: 600; }
+    .rec-sub { font-size: 11px; opacity: .7; }
+
+    /* 底部弹层 */
+    .backdrop {
+      position: fixed; inset: 0; z-index: 40;
+      display: none; align-items: flex-end; justify-content: center;
+      background: var(--overlay); padding: 12px;
+    }
+    .backdrop.show { display: flex; }
+    .sheet {
+      width: min(100%, 436px); max-height: 86vh; overflow: auto;
+      background: var(--surface); border-radius: 24px;
+      padding: 20px 18px calc(18px + env(safe-area-inset-bottom));
+      animation: up .2s ease;
+    }
+    @keyframes up { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+    .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    .sheet-head h3 { margin: 0; font-size: 17px; }
+    .close { width: 30px; height: 30px; border-radius: 10px; background: var(--surface-2); color: var(--muted); font-size: 18px; }
+    .said { color: var(--muted); font-size: 13px; line-height: 1.6; margin: -4px 0 14px; }
+    .reply { font-size: 14px; color: var(--ink-2); line-height: 1.6; margin: 0 0 12px; }
+
+    textarea.input {
+      width: 100%; min-height: 96px; resize: none;
+      border: 0; outline: 0; border-radius: 14px; padding: 12px 14px;
+      background: var(--surface-2); line-height: 1.6; font-size: 15px;
+    }
+    textarea.input::placeholder { color: var(--muted); }
+
+    .draft { background: var(--surface-2); border-radius: 16px; padding: 10px 12px; margin-bottom: 8px; }
+    .draft-row { display: flex; align-items: center; gap: 8px; }
+    .draft-row + .draft-row { margin-top: 8px; }
+    .draft input, .draft select {
+      border: 0; outline: 0; background: var(--surface); border-radius: 10px;
+      height: 34px; padding: 0 10px; font-size: 13px; min-width: 0;
+    }
+    .draft .title { flex: 1; font-size: 15px; font-weight: 600; background: transparent; padding: 0 2px; }
+    .draft .date { flex: 1.3; }
+    .draft .time { flex: 1; }
+    .draft select { flex: .9; }
+    .draft .remove { width: 28px; height: 28px; flex: none; color: var(--muted); font-size: 18px; }
+
+    .actions { display: flex; gap: 10px; margin-top: 14px; }
+    .btn { flex: 1; height: 46px; border-radius: 14px; font-size: 15px; font-weight: 600; }
+    .btn.primary { color: var(--on-blue); background: var(--blue); }
+    .btn.primary:disabled { opacity: .45; cursor: default; }
+    .btn.ghost { color: var(--ink-2); background: var(--surface-2); }
+    .btn.danger { color: var(--red); background: var(--surface-2); }
+
+    .detail-meta { color: var(--muted); font-size: 13px; margin: -6px 0 14px; }
+    .detail-block { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+    .detail-block h4 { margin: 0 0 6px; color: var(--muted); font-size: 11px; font-weight: 600; }
+    .detail-block p { margin: 0; font-size: 14px; line-height: 1.7; white-space: pre-wrap; color: var(--ink-2); }
+
+    .spinner { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid var(--faint); border-top-color: var(--blue); animation: spin .8s linear infinite; margin: 18px auto; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .toast {
+      position: fixed; left: 50%; bottom: calc(130px + env(safe-area-inset-bottom)); z-index: 50;
+      transform: translate(-50%, 10px); opacity: 0; pointer-events: none;
+      max-width: calc(100% - 32px); padding: 10px 15px; border-radius: 12px;
+      color: var(--on-inverse); background: var(--inverse); font-size: 13px;
+      transition: .22s;
+    }
+    .toast.show { transform: translate(-50%, 0); opacity: 1; }
+
+    @media (min-width: 600px) {
+      .app { padding-top: 40px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="head">
+      <div class="head-title">
+        <h1 id="monthTitle"></h1>
+        <span id="yearTitle" class="num"></span>
+      </div>
+      <div class="head-actions">
+        <button class="today-btn" id="todayBtn">今天</button>
+        <button class="icon-btn" id="prevBtn" aria-label="上个月">‹</button>
+        <button class="icon-btn" id="nextBtn" aria-label="下个月">›</button>
+      </div>
+    </header>
+
+    <section class="calendar" id="calendar">
+      <div class="weekdays"><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div><div>日</div></div>
+      <div class="days num" id="days"></div>
+    </section>
+
+    <div class="day-head">
+      <h2 id="dayTitle"></h2>
+      <span id="dayCount"></span>
+    </div>
+    <div class="list" id="list"></div>
+  </main>
+
+  <div class="dock">
+    <button class="mic" id="mic" aria-label="按住说话，轻点打字">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="9" y="3" width="6" height="12" rx="3" stroke="currentColor" stroke-width="1.9"/>
+        <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+      </svg>
+    </button>
+    <div class="dock-hint" id="dockHint">按住说话 · 轻点打字</div>
+  </div>
+
+  <div class="rec" id="rec">
+    <div class="bars" id="bars"><span></span><span></span><span></span><span></span><span></span></div>
+    <div class="rec-main" id="recMain">准备中…</div>
+    <div class="rec-sub num" id="recSub">稍等，提示「请说话」再开口</div>
+  </div>
+
+  <!-- 打字 -->
+  <div class="backdrop" id="typeSheet">
+    <div class="sheet">
+      <div class="sheet-head"><h3>记一笔</h3><button class="close" data-close aria-label="关闭">×</button></div>
+      <textarea class="input" id="typeInput" placeholder="比如：明天下午三点和老王开会，周五前交季度报告"></textarea>
+      <div class="actions"><button class="btn primary" id="typeSubmit" disabled>整理</button></div>
+    </div>
+  </div>
+
+  <!-- 确认解析结果 -->
+  <div class="backdrop" id="draftSheet">
+    <div class="sheet">
+      <div class="sheet-head"><h3>确认一下</h3><button class="close" data-close aria-label="关闭">×</button></div>
+      <div class="said" id="draftSaid"></div>
+      <div id="draftBody"></div>
+      <div class="actions">
+        <button class="btn ghost" data-close>取消</button>
+        <button class="btn primary" id="draftSave">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 详情 -->
+  <div class="backdrop" id="detailSheet">
+    <div class="sheet">
+      <div class="sheet-head"><h3 id="detailTitle"></h3><button class="close" data-close aria-label="关闭">×</button></div>
+      <div class="detail-meta" id="detailMeta"></div>
+      <div id="detailBlocks"></div>
+      <div class="actions">
+        <button class="btn danger" id="detailDelete">删除</button>
+        <button class="btn primary" id="detailToggle"></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+  (() => {
+    const $ = (s) => document.querySelector(s)
+    const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+    const KIND = { plan: '计划', done: '已完成', idea: '想法' }
+    const pad = (n) => String(n).padStart(2, '0')
+    const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+    const fromKey = (k) => new Date(k + 'T00:00:00')
+    const addDays = (k, n) => { const d = fromKey(k); d.setDate(d.getDate() + n); return keyOf(d) }
+    const nowTime = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}` }
+    const todayKey = () => keyOf(new Date())
+    const makeId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2))
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+    function toast(msg) {
+      const el = $('#toast')
+      el.textContent = msg
+      el.classList.add('show')
+      clearTimeout(toast.t)
+      toast.t = setTimeout(() => el.classList.remove('show'), 2400)
+    }
+
+    // ---------- 数据：以服务器为准，本地只做缓存（打开时先显示上次的内容）----------
+    const CACHE = 'dayplan.cache'
+    const LEGACY = 'dayplan.items' // 旧版只存在本机，第一次连上服务器时上传
+    let items = []
+    try { items = JSON.parse(localStorage.getItem(CACHE) || '[]') } catch (_) {}
+    if (!Array.isArray(items)) items = []
+    const cache = () => { try { localStorage.setItem(CACHE, JSON.stringify(items)) } catch (_) {} }
+
+    let offlineWarned = false
+    async function sync() {
+      try {
+        let legacy = []
+        try { legacy = JSON.parse(localStorage.getItem(LEGACY) || '[]') } catch (_) {}
+        if (Array.isArray(legacy) && legacy.length) {
+          await api('/api/items', { items: legacy })
+          try { localStorage.removeItem(LEGACY) } catch (_) {}
+        }
+        items = (await api('/api/items', null, 'GET')).items
+        offlineWarned = false
+        cache(); render()
+      } catch (e) {
+        if (!offlineWarned) toast('连不上服务器，显示的是上次的内容')
+        offlineWarned = true
+      }
+    }
+
+    /** 先改界面再请求；失败就提示并以服务器为准重新拉取 */
+    async function mutate(apply, call) {
+      apply(); cache(); render()
+      try { await call() } catch (e) { toast(e.message || '保存失败'); sync() }
+    }
+
+    // 回到页面、每分钟各拉一次，别的设备上的改动就能看到
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) sync() })
+    setInterval(() => { if (!document.hidden) sync() }, 60000)
+
+    // ---------- 日历 ----------
+    let selected = todayKey()
+    let month = new Date(); month.setDate(1)
+
+    function render() {
+      const y = month.getFullYear(), m = month.getMonth()
+      $('#monthTitle').textContent = `${m + 1}月`
+      $('#yearTitle').textContent = y
+      const today = todayKey()
+      const hasItems = new Set(items.map((i) => i.date))
+      const first = new Date(y, m, 1)
+      const lead = (first.getDay() + 6) % 7 // 周一开头
+      const start = new Date(y, m, 1 - lead)
+      const rows = Math.ceil((lead + new Date(y, m + 1, 0).getDate()) / 7)
+      let html = ''
+      for (let i = 0; i < rows * 7; i++) {
+        const d = new Date(start); d.setDate(start.getDate() + i)
+        const k = keyOf(d)
+        const cls = ['day', d.getMonth() !== m && 'other', k === today && 'today', k === selected && 'selected'].filter(Boolean).join(' ')
+        html += `<button class="${cls}" data-key="${k}" aria-label="${k}${hasItems.has(k) ? '，有安排' : ''}">${d.getDate()}${hasItems.has(k) ? '<span class="dot"></span>' : ''}</button>`
+      }
+      $('#days').innerHTML = html
+      $('#todayBtn').style.visibility = selected === today && y === new Date().getFullYear() && m === new Date().getMonth() ? 'hidden' : 'visible'
+      renderList()
+    }
+
+    function dayLabel(k) {
+      const d = fromKey(k), t = todayKey()
+      const rel = k === t ? ' · 今天' : k === addDays(t, 1) ? ' · 明天' : k === addDays(t, -1) ? ' · 昨天' : ''
+      return `${d.getMonth() + 1}月${d.getDate()}日 ${WEEK[d.getDay()]}${rel}`
+    }
+
+    function renderList() {
+      $('#dayTitle').textContent = dayLabel(selected)
+      const list = items
+        .filter((i) => i.date === selected)
+        .sort((a, b) => (a.time || '99') .localeCompare(b.time || '99') || a.createdAt - b.createdAt)
+      $('#dayCount').textContent = list.length ? `${list.length} 项` : ''
+      if (!list.length) {
+        $('#list').innerHTML = `<div class="empty">这一天还空着<br>按住下面的麦克风，说一句就行</div>`
+        return
+      }
+      $('#list').innerHTML = list.map((i) => {
+        const done = i.kind === 'done' || i.done
+        const time = i.time ? `<b>${esc(i.time)}</b>${i.endTime ? esc(i.endTime) : ''}` : '全天'
+        const lead = i.kind === 'plan'
+          ? `<span class="check" data-check="${i.id}" role="checkbox" aria-checked="${!!i.done}" aria-label="标记完成"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`
+          : ''
+        const tag = i.kind !== 'plan' ? `<span class="tag ${i.kind}">${KIND[i.kind]}</span>` : ''
+        return `<button class="item${done && i.kind === 'plan' ? ' is-done' : ''}" data-id="${i.id}">
+          <span class="item-time num">${time}</span>
+          <span class="item-body"><div class="item-title">${esc(i.title)}</div>${i.note ? `<div class="item-note">${esc(i.note)}</div>` : ''}</span>
+          ${tag}${lead}
+        </button>`
+      }).join('')
+    }
+
+    $('#days').addEventListener('click', (e) => {
+      const b = e.target.closest('.day'); if (!b) return
+      selected = b.dataset.key
+      const d = fromKey(selected)
+      if (d.getMonth() !== month.getMonth()) month = new Date(d.getFullYear(), d.getMonth(), 1)
+      render()
+    })
+    const shift = (n) => { month = new Date(month.getFullYear(), month.getMonth() + n, 1); render() }
+    $('#prevBtn').onclick = () => shift(-1)
+    $('#nextBtn').onclick = () => shift(1)
+    $('#todayBtn').onclick = () => { selected = todayKey(); month = new Date(); month.setDate(1); render() }
+
+    // 月历左右滑动翻月
+    let swipeX = null
+    $('#calendar').addEventListener('touchstart', (e) => { swipeX = e.touches[0].clientX }, { passive: true })
+    $('#calendar').addEventListener('touchend', (e) => {
+      if (swipeX == null) return
+      const dx = e.changedTouches[0].clientX - swipeX
+      swipeX = null
+      if (Math.abs(dx) > 50) shift(dx < 0 ? 1 : -1)
+    })
+
+    $('#list').addEventListener('click', (e) => {
+      const check = e.target.closest('[data-check]')
+      if (check) {
+        const it = items.find((i) => i.id === check.dataset.check)
+        if (it) mutate(() => { it.done = !it.done }, () => api(`/api/items/${it.id}`, { done: it.done }, 'PATCH'))
+        return
+      }
+      const row = e.target.closest('.item')
+      if (row) openDetail(row.dataset.id)
+    })
+
+    // ---------- 弹层 ----------
+    const open = (id) => $(id).classList.add('show')
+    const close = (el) => el.classList.remove('show')
+    document.querySelectorAll('.backdrop').forEach((bd) => {
+      bd.addEventListener('click', (e) => { if (e.target === bd || e.target.closest('[data-close]')) close(bd) })
+    })
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.backdrop.show').forEach(close) })
+
+    let detailId = null
+    function openDetail(id) {
+      const it = items.find((i) => i.id === id); if (!it) return
+      detailId = id
+      $('#detailTitle').textContent = it.title
+      const time = it.time ? it.time + (it.endTime ? '–' + it.endTime : '') : '全天'
+      $('#detailMeta').textContent = `${dayLabel(it.date)} · ${time} · ${KIND[it.kind]}${it.done ? '（已完成）' : ''}`
+      $('#detailBlocks').innerHTML =
+        (it.note ? `<div class="detail-block"><h4>备注</h4><p>${esc(it.note)}</p></div>` : '') +
+        (it.original ? `<div class="detail-block"><h4>原话</h4><p>${esc(it.original)}</p></div>` : '')
+      $('#detailToggle').style.display = it.kind === 'plan' ? '' : 'none'
+      $('#detailToggle').textContent = it.done ? '标为未完成' : '完成'
+      open('#detailSheet')
+    }
+    $('#detailToggle').onclick = () => {
+      const it = items.find((i) => i.id === detailId); if (!it) return
+      close($('#detailSheet'))
+      mutate(() => { it.done = !it.done }, () => api(`/api/items/${it.id}`, { done: it.done }, 'PATCH'))
+    }
+    $('#detailDelete').onclick = () => {
+      const idx = items.findIndex((i) => i.id === detailId); if (idx < 0) return
+      const removed = items[idx]
+      close($('#detailSheet'))
+      mutate(() => { items = items.filter((i) => i.id !== removed.id) }, async () => {
+        await api(`/api/items/${removed.id}`, null, 'DELETE')
+        toast(`已删除「${removed.title}」`)
+      })
+    }
+
+    // ---------- 服务端能力 ----------
+    let caps = { asr: false, ai: false }
+    const capsReady = fetch('/api/status').then((r) => r.ok ? r.json() : caps).then((c) => { caps = c }).catch(() => {})
+    capsReady.then(() => { if (!caps.asr) $('#dockHint').textContent = '轻点记一笔' })
+
+    async function api(path, body, method = 'POST') {
+      const res = await fetch(path, body ? { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { method })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.error || `请求失败（${res.status}）`)
+      return json
+    }
+
+    // ---------- 解析：AI 优先，失败退回本地规则；用户说的话不能丢 ----------
+    async function parse(text, inputMode) {
+      if (caps.ai) {
+        try {
+          const r = await api('/api/parse', { text, inputMode, today: todayKey(), time: nowTime() })
+          if (r.items.length) return r
+        } catch (e) { console.warn(e) }
+      }
+      return { items: [localParse(text)], reply: '' }
+    }
+
+    function cnNum(v) {
+      if (/^\d+$/.test(v)) return Number(v)
+      const n = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
+      if (!v.includes('十')) return n[v] ?? 0
+      const [l, r] = v.split('十')
+      return (l ? n[l] ?? 1 : 1) * 10 + (r ? n[r] ?? 0 : 0)
+    }
+
+    function localParse(text) {
+      const t = todayKey()
+      let date = t
+      if (/大后天/.test(text)) date = addDays(t, 3)
+      else if (/后天/.test(text)) date = addDays(t, 2)
+      else if (/明天|明早|明晚/.test(text)) date = addDays(t, 1)
+      else if (/昨天/.test(text)) date = addDays(t, -1)
+      else {
+        const w = text.match(/(下)?(?:周|星期|礼拜)([一二三四五六日天])/)
+        if (w) {
+          const target = '日一二三四五六'.indexOf(w[2] === '天' ? '日' : w[2])
+          const mondayOffset = (fromKey(t).getDay() + 6) % 7
+          const idx = (target + 6) % 7 // 周一=0
+          date = addDays(t, idx - mondayOffset + (w[1] ? 7 : 0))
+        }
+      }
+      let time = null
+      const m = text.match(/(凌晨|早上|上午|中午|下午|傍晚|晚上)?\s*([零一二两三四五六七八九十\d]{1,3})\s*[点:：时]\s*(半|一刻|三刻|([零一二三四五六七八九十\d]{1,3})\s*分?)?/)
+      if (m) {
+        let h = cnNum(m[2])
+        const min = m[3] === '半' ? 30 : m[3] === '一刻' ? 15 : m[3] === '三刻' ? 45 : m[4] ? cnNum(m[4]) : 0
+        if (/下午|傍晚|晚上/.test(m[1] || '') && h < 12) h += 12
+        if (/中午/.test(m[1] || '') && h < 11) h += 12
+        if (!m[1] && h >= 1 && h <= 6) h += 12 // 没说上下午的"两点""五点"，按下午算
+        if (h < 24 && min < 60) time = `${pad(h)}:${pad(min)}`
+      } else if (/上午|早上/.test(text)) time = '09:00'
+      else if (/下午/.test(text)) time = '14:00'
+      else if (/晚上/.test(text)) time = '19:00'
+      const kind = /想法|灵感|觉得|感觉/.test(text) ? 'idea'
+        : /了[，。,.!！]?$|完成了|做完|去了|聊了|讨论了|开完|刚刚/.test(text) ? 'done' : 'plan'
+      let title = text
+        .replace(/(大后天|后天|明天|今天|昨天|(下)?(周|星期|礼拜)[一二三四五六日天])/g, '')
+        .replace(/(凌晨|早上|上午|中午|下午|傍晚|晚上)/g, '')
+        .replace(/[零一二两三四五六七八九十\d]{1,3}\s*[点:：时]\s*(半|一刻|三刻|[零一二三四五六七八九十\d]{1,3}\s*分?)?/g, '')
+        .replace(/^(有个|一个)?(想法|灵感)[：:，,\s]*/, '')
+        .replace(/^[前之]?[，。,.\s]*(要|得)?/, '')
+        .split(/[，。！？,.!?]/)[0].trim()
+      if (title.length > 30) title = title.slice(0, 30) + '…'
+      return { kind, title: title || text.slice(0, 30), date, time, endTime: null, note: '' }
+    }
+
+    // ---------- 确认卡片 ----------
+    let drafts = []
+    let draftOriginal = ''
+
+    function showDrafts(result, original) {
+      drafts = result.items.map((i) => ({ ...i }))
+      draftOriginal = original
+      $('#draftSaid').textContent = `“${original}”`
+      renderDrafts(result.reply)
+      open('#draftSheet')
+    }
+
+    function renderDrafts(reply) {
+      const body = $('#draftBody')
+      body.innerHTML = (reply ? `<p class="reply">${esc(reply)}</p>` : '') + drafts.map((d, i) => `
+        <div class="draft" data-i="${i}">
+          <div class="draft-row">
+            <input class="title" data-f="title" value="${esc(d.title)}" aria-label="标题" />
+            <button class="remove" data-remove="${i}" aria-label="去掉这条">×</button>
+          </div>
+          <div class="draft-row">
+            <input class="date" type="date" data-f="date" value="${esc(d.date)}" aria-label="日期" />
+            <input class="time" type="time" data-f="time" value="${esc(d.time || '')}" aria-label="时间（留空为全天）" />
+            <select data-f="kind" aria-label="类型">
+              ${Object.entries(KIND).map(([k, v]) => `<option value="${k}"${d.kind === k ? ' selected' : ''}>${v}</option>`).join('')}
+            </select>
+          </div>
+        </div>`).join('')
+      $('#draftSave').disabled = !drafts.length
+      $('#draftSave').textContent = drafts.length > 1 ? `保存 ${drafts.length} 项` : '保存'
+    }
+
+    $('#draftBody').addEventListener('input', (e) => {
+      const box = e.target.closest('.draft'); const f = e.target.dataset.f
+      if (!box || !f) return
+      const d = drafts[box.dataset.i]
+      d[f] = e.target.value
+      if (f === 'time' && !d.time) { d.time = null; d.endTime = null }
+    })
+    $('#draftBody').addEventListener('click', (e) => {
+      const r = e.target.closest('[data-remove]'); if (!r) return
+      drafts.splice(Number(r.dataset.remove), 1)
+      renderDrafts('')
+    })
+    // 等服务器保存成功再关弹层：失败时卡片还在，说过的话不会丢
+    $('#draftSave').onclick = async () => {
+      const ok = drafts.filter((d) => d.title.trim() && /^\d{4}-\d{2}-\d{2}$/.test(d.date))
+      if (!ok.length) return toast('标题和日期不能空')
+      const now = Date.now()
+      const fresh = ok.map((d, n) => ({
+        id: makeId(), kind: d.kind, title: d.title.trim(), date: d.date,
+        time: d.time || null, endTime: d.time ? d.endTime || null : null,
+        note: d.note || '', original: draftOriginal, done: false, createdAt: now + n,
+      }))
+      const btn = $('#draftSave')
+      btn.disabled = true; btn.textContent = '保存中…'
+      try {
+        const saved = (await api('/api/items', { items: fresh })).items
+        items.push(...saved); cache()
+      } catch (e) {
+        btn.disabled = false; btn.textContent = '重试保存'
+        return toast(e.message || '保存失败，检查一下网络')
+      }
+      selected = ok[0].date
+      const d = fromKey(selected); month = new Date(d.getFullYear(), d.getMonth(), 1)
+      render()
+      close($('#draftSheet'))
+      toast(ok.length > 1 ? `已保存 ${ok.length} 项` : '已保存')
+    }
+
+
+    async function handleText(text, inputMode) {
+      text = text.trim(); if (!text) return
+      $('#draftSaid').textContent = `“${text}”`
+      $('#draftBody').innerHTML = '<div class="spinner"></div>'
+      $('#draftSave').disabled = true
+      open('#draftSheet')
+      const result = await parse(text, inputMode)
+      showDrafts(result, text)
+    }
+
+    // ---------- 打字 ----------
+    function openTyping() {
+      $('#typeInput').value = ''
+      $('#typeSubmit').disabled = true
+      open('#typeSheet')
+      setTimeout(() => $('#typeInput').focus(), 60)
+    }
+    $('#typeInput').addEventListener('input', () => { $('#typeSubmit').disabled = !$('#typeInput').value.trim() })
+    $('#typeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('#typeSubmit').click() })
+    $('#typeSubmit').onclick = () => {
+      const text = $('#typeInput').value
+      close($('#typeSheet'))
+      handleText(text, 'text')
+    }
+
+    // ---------- 录音（移植自 DayMate voice/recorder.ts：16k 单声道、裁静音、WAV）----------
+    const RATE = 16000
+    const MAX_MS = 60000     // 百度短语音上限 60 秒
+    const TAIL_MS = 300      // 松开后多录一点，最后一个字常常没说完
+    const MIN_MS = 500       // 短于此算轻点
+    const CANCEL_PX = 60     // 上滑超过此距离松开即取消
+
+    async function startRecording() {
+      let stream
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      } catch (e) { throw new Error('请允许使用麦克风') }
+      const Ctor = window.AudioContext || window.webkitAudioContext
+      let ctx
+      try { ctx = new Ctor({ sampleRate: RATE }) } catch (_) {
+        try { ctx = new Ctor() } catch (e) { stream.getTracks().forEach((t) => t.stop()); throw new Error('录音启动失败') }
+      }
+      const source = ctx.createMediaStreamSource(stream)
+      const proc = ctx.createScriptProcessor(2048, 1, 1)
+      const chunks = []
+      let level = 0, markReady
+      const ready = new Promise((r) => { markReady = r })
+      proc.onaudioprocess = (e) => {
+        const inCh = e.inputBuffer.getChannelData(0), out = e.outputBuffer.getChannelData(0)
+        let peak = 0
+        for (let i = 0; i < inCh.length; i++) { out[i] = inCh[i]; const a = Math.abs(inCh[i]); if (a > peak) peak = a }
+        level = peak
+        chunks.push(new Float32Array(inCh))
+        markReady()
+      }
+      source.connect(proc)
+      const silence = ctx.createGain(); silence.gain.value = 0 // 接静音节点，避免回声
+      proc.connect(silence); silence.connect(ctx.destination)
+      let released = false
+      const release = () => {
+        if (released) return; released = true
+        source.disconnect(); proc.disconnect(); silence.disconnect()
+        stream.getTracks().forEach((t) => t.stop()); ctx.close()
+      }
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+      await Promise.race([ready, new Promise((r) => setTimeout(r, 1500))])
+      return {
+        async stop() {
+          await new Promise((r) => setTimeout(r, TAIL_MS))
+          const rate = ctx.sampleRate
+          release()
+          return trimSilence(resample(merge(chunks), rate), RATE)
+        },
+        cancel: release,
+        level: () => level,
+      }
+    }
+
+    function merge(chunks) {
+      const out = new Float32Array(chunks.reduce((n, c) => n + c.length, 0))
+      let off = 0
+      for (const c of chunks) { out.set(c, off); off += c.length }
+      return out
+    }
+    function resample(s, rate) {
+      if (!rate || rate === RATE) return s
+      const ratio = rate / RATE, len = Math.floor(s.length / ratio), out = new Float32Array(len)
+      for (let i = 0; i < len; i++) {
+        const from = Math.floor(i * ratio), to = Math.max(from + 1, Math.min(s.length, Math.floor((i + 1) * ratio)))
+        let sum = 0; for (let j = from; j < to; j++) sum += s[j]
+        out[i] = sum / (to - from)
+      }
+      return out
+    }
+    function trimSilence(s, rate, keepMs = 200) {
+      const frame = Math.round(rate * 0.02), frames = Math.floor(s.length / frame)
+      if (!frames) return s
+      const rms = new Float32Array(frames); let max = 0
+      for (let f = 0; f < frames; f++) {
+        let sum = 0; for (let i = f * frame; i < (f + 1) * frame; i++) sum += s[i] * s[i]
+        rms[f] = Math.sqrt(sum / frame); if (rms[f] > max) max = rms[f]
+      }
+      const th = Math.max(0.01, max * 0.1)
+      let first = -1, last = -1
+      for (let f = 0; f < frames; f++) if (rms[f] >= th) { if (first < 0) first = f; last = f }
+      if (first < 0) return s
+      const keep = Math.round(rate * keepMs / 1000)
+      return s.subarray(Math.max(0, first * frame - keep), Math.min(s.length, (last + 1) * frame + keep))
+    }
+    function toWavBase64(s) {
+      const buf = new ArrayBuffer(44 + s.length * 2), v = new DataView(buf)
+      const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)) }
+      str(0, 'RIFF'); v.setUint32(4, 36 + s.length * 2, true); str(8, 'WAVE'); str(12, 'fmt ')
+      v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true)
+      v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true)
+      str(36, 'data'); v.setUint32(40, s.length * 2, true)
+      for (let i = 0, off = 44; i < s.length; i++, off += 2) { const x = Math.max(-1, Math.min(1, s[i])); v.setInt16(off, x < 0 ? x * 0x8000 : x * 0x7fff, true) }
+      const bytes = new Uint8Array(buf); let bin = ''
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+      return btoa(bin)
+    }
+
+    // ---------- 按住说话（移植自 DayMate useHoldToTalk）----------
+    const mic = $('#mic'), rec = $('#rec')
+    let phase = 'idle', holding = false, recording = null
+    let startY = 0, startAt = 0, cancelArmed = false, tick = null, maxTimer = null
+
+    const voiceOk = () => caps.asr && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia
+
+    function setOverlay(state) {
+      rec.classList.toggle('show', state !== 'hide')
+      rec.classList.toggle('cancel', cancelArmed)
+      mic.classList.toggle('recording', state !== 'hide')
+    }
+
+    async function begin(y) {
+      if (phase !== 'idle' || holding) return
+      await capsReady
+      if (!voiceOk()) {
+        if (caps.asr && !window.isSecureContext) toast('这里用不了麦克风（需要 HTTPS 或 localhost），先打字吧')
+        return openTyping()
+      }
+      holding = true; startY = y; cancelArmed = false; phase = 'recording'
+      $('#recMain').textContent = '准备中…'
+      $('#recSub').textContent = '稍等，提示「请说话」再开口'
+      setOverlay('show')
+      let r
+      try { r = await startRecording() } catch (e) {
+        holding = false; phase = 'idle'; setOverlay('hide')
+        toast(`${e.message}，先打字吧`); return openTyping()
+      }
+      // 麦克风还没启动就松手了（或首次授权弹窗期间）：当成轻点
+      if (!holding) { r.cancel(); phase = 'idle'; setOverlay('hide'); return openTyping() }
+      recording = r; startAt = Date.now()
+      const bars = [...document.querySelectorAll('#bars span')], w = [0.5, 0.8, 1, 0.8, 0.5]
+      tick = setInterval(() => {
+        const el = Date.now() - startAt, left = Math.ceil((MAX_MS - 1000 - el) / 1000), lv = r.level()
+        bars.forEach((b, i) => { b.style.height = Math.max(15, Math.min(100, lv * 260 * w[i])) + '%' })
+        $('#recMain').textContent = cancelArmed ? '松开 取消' : '请说话'
+        $('#recSub').textContent = left <= 5 ? `${left} 秒后自动结束` : `${Math.floor(el / 1000)}″ · 松开结束 · 上滑取消`
+      }, 100)
+      maxTimer = setTimeout(() => finish(false), MAX_MS - 1000)
+    }
+
+    function move(y) {
+      if (!holding) return
+      const armed = startY - y > CANCEL_PX
+      if (armed !== cancelArmed) { cancelArmed = armed; setOverlay('show'); $('#recMain').textContent = armed ? '松开 取消' : '请说话' }
+    }
+
+    async function finish(cancel) {
+      holding = false
+      clearInterval(tick); clearTimeout(maxTimer)
+      const r = recording; recording = null
+      setOverlay('hide'); cancelArmed = false
+      if (!r) { if (phase !== 'recording') phase = 'idle'; return }
+      const dur = Date.now() - startAt
+      if (cancel || dur < MIN_MS) {
+        r.cancel(); phase = 'idle'
+        if (!cancel) openTyping()
+        return
+      }
+      phase = 'recognizing'; mic.classList.add('busy'); $('#dockHint').textContent = '识别中…'
+      try {
+        const samples = await r.stop()
+        const { text } = await api('/api/speech', { audio: toWavBase64(samples) })
+        if (text) handleText(text, 'voice')
+        else toast('没听清，请再说一遍')
+      } catch (e) {
+        toast(e.message || '语音识别失败')
+      } finally {
+        phase = 'idle'; mic.classList.remove('busy'); $('#dockHint').textContent = '按住说话 · 轻点打字'
+      }
+    }
+
+    mic.addEventListener('pointerdown', (e) => { e.preventDefault(); mic.setPointerCapture?.(e.pointerId); begin(e.clientY) })
+    mic.addEventListener('pointermove', (e) => move(e.clientY))
+    mic.addEventListener('pointerup', () => { if (holding) finish(cancelArmed) })
+    mic.addEventListener('pointercancel', () => { if (holding) finish(true) })
+    mic.addEventListener('contextmenu', (e) => e.preventDefault())
+    // 键盘：空格按住说话
+    mic.addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.repeat) { e.preventDefault(); begin(0) } })
+    mic.addEventListener('keyup', (e) => { if (e.code === 'Space' && holding) finish(false) })
+
+    // 跨过零点时刷新"今天"
+    let lastToday = todayKey()
+    setInterval(() => { if (todayKey() !== lastToday) { lastToday = todayKey(); render() } }, 60000)
+
+    render()
+    sync()
+  })()
+  </script>
+</body>
+</html>
