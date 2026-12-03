@@ -66,6 +66,16 @@
 
 换证书（A）：替换 `certs/` 里的文件后 `docker compose restart caddy`。
 
+**和 DayMate 共用证书**：DayPlan 用 DayMate 的同一个域名（`https://域名:3501`），`.env` 里：
+
+```bash
+CERTS_DIR=/DayMate 的绝对路径/deploy/certs   # 直接读 DayMate 的证书目录，不复制
+APP_DOMAIN=…                                  # 抄 DayMate/.env 的 APP_DOMAIN
+TLS=…                                         # 抄 DayMate/.env 的 TLS
+```
+
+以后换证书只换 DayMate 那一份，然后两边都 `docker compose restart caddy`。
+
 **更新代码**：`git pull && docker compose up -d --build`（日程在卷里，不会丢）。
 
 **备份日程**：
