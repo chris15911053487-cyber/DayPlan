@@ -15,7 +15,7 @@
 ## 结构
 
 ```
-浏览器 ──HTTPS:3501──▶ caddy（加密、证书）──HTTP:3000──▶ app（页面 + 日程存储 + 语音/AI 接口）
+浏览器 ──HTTPS:3501──▶ caddy:3500（加密、证书）──HTTP:3000──▶ app（页面 + 日程存储 + 语音/AI 接口）
 ```
 
 浏览器只在 HTTPS（或 localhost）下给麦克风，所以前面放一个 Caddy。Caddy 是一个 Web 服务器，这里只当"门卫"：申请证书、负责加密，再把请求原样转给 app。配置在 `Caddyfile`。
@@ -25,44 +25,46 @@
 | `server.mjs` | 后端：静态页面、日程增删改、百度语音和 AI 代理（零依赖） |
 | `public/index.html` | 前端：整个页面 |
 | `Caddyfile` | HTTPS 配置 |
-| `docker-compose.yml` | app + caddy |
+| `docker-compose.yml` | app + caddy（宿主机 3501 → 容器 3500，和 DayMate 的 3101 → 3100 一样） |
 | `docker-compose.domain.yml` | 用域名证书时叠加：开 80 端口给 Let's Encrypt 验证 |
 
 ## 部署到云服务器（有域名）
 
+证书二选一：
+
+- **A. 自备证书（和 DayMate 一样，推荐）**：用云厂商控制台的免费证书（下载 Nginx 格式），不用开 80 端口。证书一般一年，到期自己换。
+- **B. 自动申请 Let's Encrypt**：Caddy 自动申请、自动续期，但要开 80 端口，且 80 不能被别的程序占用。
+
 1. **域名解析**：添加 A 记录，把域名指向服务器公网 IP。
-2. **放行端口**：云厂商安全组和服务器防火墙放行 TCP **3501**（网站）和 **80**（申请、续期证书）。80 端口不能被别的程序（如 nginx）占用。
-3. **装 Docker**（已装可跳过）：`curl -fsSL https://get.docker.com | sh`
-4. **拉代码、填配置**：
+2. **放行端口**：安全组和防火墙放行 TCP **3501**；选 B 还要放行 **80**。
+3. **拉代码、填配置**：
 
    ```bash
    git clone git@github.com:chris15911053487-cyber/DayPlan.git
    cd DayPlan
    cp .env.example .env
-   vi .env
+   vi .env      # 填密钥；AI_MODEL_PARSE 和 DayMate 保持一致
    ```
 
-   `.env` 要填：
+   **选 A**：把证书放进 `certs/`（文件名改成 `fullchain.pem`、`privkey.pem`），`.env` 里写：
 
    ```bash
-   BAIDU_ASR_API_KEY=...
-   BAIDU_ASR_SECRET_KEY=...
-   AI_API_KEY=...
-   APP_DOMAIN=你的域名            # 例如 dayplan.example.com
-   TLS=你的邮箱                   # Let's Encrypt 用来发到期提醒
+   APP_DOMAIN=你的域名
+   TLS=/certs/fullchain.pem /certs/privkey.pem
+   ```
+
+   **选 B**：`.env` 里写：
+
+   ```bash
+   APP_DOMAIN=你的域名
+   TLS=你的邮箱
    COMPOSE_FILE=docker-compose.yml:docker-compose.domain.yml
    ```
 
-5. **启动**：
+4. **启动**：`docker compose up -d --build`，`docker compose logs -f caddy` 看有没有报错。
+5. 打开 `https://你的域名:3501`。
 
-   ```bash
-   docker compose up -d --build
-   docker compose logs -f caddy   # 看到 certificate obtained successfully 就好了
-   ```
-
-6. 打开 `https://你的域名:3501`。
-
-证书 90 天有效，Caddy 会自动续期（80 端口要一直开着）。
+换证书（A）：替换 `certs/` 里的文件后 `docker compose restart caddy`。
 
 **更新代码**：`git pull && docker compose up -d --build`（日程在卷里，不会丢）。
 

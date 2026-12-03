@@ -1,6 +1,6 @@
 # docker compose up -d --build  →  https://<APP_DOMAIN 或 localhost>:3501
 #
-#   浏览器 ──HTTPS:3501──▶ caddy（加密、证书）──HTTP:3000──▶ app（页面 + 日程存储 + 语音/AI 接口）
+#   浏览器 ──HTTPS:3501──▶ caddy:3500（加密、证书）──HTTP:3000──▶ app（页面 + 日程存储 + 语音/AI 接口）
 #
 # 只有 caddy 对外开端口；app 的 3000 只在两者的内部网络里可见。
 # 云服务器用域名证书时还要开 80 端口：.env 里加 COMPOSE_FILE=docker-compose.yml:docker-compose.domain.yml
@@ -31,9 +31,10 @@ services:
       LAN_IP: ${LAN_IP:-}
       DEFAULT_SNI: ${LAN_IP:-${APP_DOMAIN:-localhost}}
     ports:
-      - "3501:3501"
+      - "3501:3500" # 宿主机 3501 → 容器 3500（Caddyfile 的 https_port）
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro # 自备证书放这里（TLS=/certs/fullchain.pem /certs/privkey.pem）
       - caddy_data:/data # 证书；删了会重新申请，自签时手机要重新信任
       - caddy_config:/config
     depends_on:

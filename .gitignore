@@ -4,3 +4,5 @@ node_modules
 data/
 # 本机专用的网络设置
 docker-compose.override.yml
+# 自备的 HTTPS 证书和私钥
+certs/
