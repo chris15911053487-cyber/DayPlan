@@ -30,10 +30,11 @@
 
 ## 部署到云服务器（有域名）
 
-证书二选一：
+证书三选一：
 
-- **A. 自备证书（和 DayMate 一样，推荐）**：用云厂商控制台的免费证书（下载 Nginx 格式），不用开 80 端口。证书一般一年，到期自己换。
+- **A. 自备证书**：用云厂商控制台的免费证书（下载 Nginx 格式），不用开 80 端口。到期要自己重新申请和替换。
 - **B. 自动申请 Let's Encrypt**：Caddy 自动申请、自动续期，但要开 80 端口，且 80 不能被别的程序占用。
+- **C. 复用宿主机 certbot 的证书**：服务器上已经有 Nginx + certbot 给这个域名签了证书（80 端口被 Nginx 占着，B 用不了）时选这个。certbot 自动续期，加一个钩子就不用再管。
 
 1. **域名解析**：添加 A 记录，把域名指向服务器公网 IP。
 2. **放行端口**：安全组和防火墙放行 TCP **3501**；选 B 还要放行 **80**。
@@ -61,20 +62,27 @@
    COMPOSE_FILE=docker-compose.yml:docker-compose.domain.yml
    ```
 
+   **选 C**：`.env` 里写（要挂整个 `/etc/letsencrypt`：`live/` 里是指向 `../../archive/` 的软链接，只挂 `live/` 会失效）：
+
+   ```bash
+   APP_DOMAIN=你的域名
+   TLS=/certs/live/你的域名/fullchain.pem /certs/live/你的域名/privkey.pem
+   CERTS_DIR=/etc/letsencrypt
+   ```
+
+   再加 certbot 续期钩子：续期后 Nginx 会自动重新加载，Caddy 不会，要重启才读到新证书（只需做一次）：
+
+   ```bash
+   printf '#!/bin/sh\ndocker restart dayplan-caddy\n' > /etc/letsencrypt/renewal-hooks/deploy/restart-dayplan-caddy.sh
+   chmod +x /etc/letsencrypt/renewal-hooks/deploy/restart-dayplan-caddy.sh
+   ```
+
 4. **启动**：`docker compose up -d --build`，`docker compose logs -f caddy` 看有没有报错。
 5. 打开 `https://你的域名:3501`。
 
-换证书（A）：替换 `certs/` 里的文件后 `docker compose restart caddy`。
+换证书（A）：替换证书文件后 `docker compose restart caddy`。
 
-**和 DayMate 共用证书**：DayPlan 用 DayMate 的同一个域名（`https://域名:3501`），`.env` 里：
-
-```bash
-CERTS_DIR=/DayMate 的绝对路径/deploy/certs   # 直接读 DayMate 的证书目录，不复制
-APP_DOMAIN=…                                  # 抄 DayMate/.env 的 APP_DOMAIN
-TLS=…                                         # 抄 DayMate/.env 的 TLS
-```
-
-以后换证书只换 DayMate 那一份，然后两边都 `docker compose restart caddy`。
+证书放在别处时（比如和其他项目共用一个证书目录），`.env` 里设 `CERTS_DIR=那个目录的绝对路径`，`TLS` 照 A 的写法。
 
 **更新代码**：`git pull && docker compose up -d --build`（日程在卷里，不会丢）。
 

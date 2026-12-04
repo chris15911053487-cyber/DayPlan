@@ -34,7 +34,7 @@ services:
       - "3501:3500" # 宿主机 3501 → 容器 3500（Caddyfile 的 https_port）
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      # 自备证书目录（TLS=/certs/fullchain.pem /certs/privkey.pem）；和 DayMate 共用证书时 .env 里设 CERTS_DIR 指向它的 deploy/certs
+      # 证书目录：默认 ./certs（自备证书）；复用宿主机 certbot 证书时 .env 里设 CERTS_DIR=/etc/letsencrypt
       - ${CERTS_DIR:-./certs}:/certs:ro
       - caddy_data:/data # 证书；删了会重新申请，自签时手机要重新信任
       - caddy_config:/config
