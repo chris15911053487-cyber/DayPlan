@@ -433,6 +433,21 @@
     .sum-refine button { flex: none; height: 42px; padding: 0 14px; border-radius: 12px; font-size: 14px; font-weight: 600; color: var(--on-blue); background: var(--blue); }
     .sum-wait { color: var(--muted); font-size: 13px; text-align: center; margin-top: -6px; }
 
+    /* 我的词库 */
+    .vhead { margin: 14px 0 8px; font-size: 13px; color: var(--ink); }
+    .vhead small { margin-left: 6px; font-weight: 400; color: var(--muted); }
+    .vlist { display: flex; flex-wrap: wrap; gap: 6px; }
+    .vchip { display: inline-flex; align-items: center; gap: 2px; height: 30px; padding: 0 4px 0 10px; border-radius: 9px; background: var(--surface-2); font-size: 13px; color: var(--ink-2); }
+    .vchip b { color: var(--ink); }
+    .vchip button { width: 22px; height: 22px; border-radius: 6px; color: var(--muted); font-size: 15px; }
+    .vnone { color: var(--muted); font-size: 12px; line-height: 1.6; }
+    .vadd { display: flex; align-items: center; gap: 6px; margin-top: 18px; }
+    .vadd .sum-input { flex: 1; min-width: 0; }
+    .vadd span { color: var(--muted); }
+    .vadd button { flex: none; height: 42px; padding: 0 14px; border-radius: 12px; font-size: 14px; font-weight: 600; color: var(--on-blue); background: var(--blue); }
+    .vscan { display: block; width: 100%; height: 42px; margin-top: 10px; border-radius: 12px; font-size: 13px; font-weight: 600; color: var(--blue); background: var(--blue-soft); }
+    .vscan:disabled { opacity: .6; }
+
     /* 登录 / 注册：盖住整个页面 */
     .auth { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: var(--bg); }
     .auth[hidden] { display: none; }
@@ -636,7 +651,23 @@
     <div class="sheet">
       <div class="sheet-head"><h3>账号</h3><button class="close" data-close aria-label="关闭">×</button></div>
       <p class="account-name" id="accountName"></p>
-      <div class="actions"><button class="btn danger" id="logoutBtn">退出登录</button></div>
+      <div class="actions"><button class="btn ghost" id="vocabBtn">我的词库</button><button class="btn danger" id="logoutBtn">退出登录</button></div>
+    </div>
+  </div>
+
+  <!-- 我的词库 -->
+  <div class="backdrop" id="vocabSheet">
+    <div class="sheet">
+      <div class="sheet-head"><h3>我的词库</h3><button class="close" data-close aria-label="关闭">×</button></div>
+      <p class="sheet-tip">语音常把人名、地名听成同音字（陈洁 → 陈杰）。这里的词每次整理时都会交给 AI 对照。导入聊天纪要、打字记的名字、你在确认卡片里改过的、说"记住……"的，都会自动加进来。</p>
+      <div id="vocabBody"></div>
+      <form class="vadd" id="vocabAdd">
+        <input class="sum-input" id="vocabWrong" maxlength="12" placeholder="听错的写法（可不填）" />
+        <span>→</span>
+        <input class="sum-input" id="vocabRight" maxlength="12" placeholder="正确写法" />
+        <button>加</button>
+      </form>
+      <button class="vscan" id="vocabScan">从以前打字、导入的记录里找常用词</button>
     </div>
   </div>
 
@@ -1300,7 +1331,7 @@
     }
 
     /** 执行 + 跳到相关的那天。有 turn 时结果写进处理过程，否则弹带"撤销"的提示。失败返回 false，以服务器为准重新拉取 */
-    async function run(acts, { original = '', message, parseId = null, outcome = 'auto', turn: t = null, via } = {}) {
+    async function run(acts, { original = '', message, parseId = null, outcome = 'auto', turn: t = null, via, moreFoot = null } = {}) {
       via = via ?? viaOverride ?? { mode: 'manual' }
       const lines = acts.map((a) => describeAct(a, true)) // 先说成话：修改要拿执行前的值
       if (t) step(t, '执行', '', 'run')
@@ -1324,7 +1355,7 @@
       }
       if (t) {
         step(t, '执行', lines.join('\n'))
-        endTurn(t, outcome, message || summary(acts), [{ label: '撤销', run: undo, subtle: true }])
+        endTurn(t, outcome, message || summary(acts), [...(moreFoot?.(done, t) ?? []), { label: '撤销', run: undo, subtle: true }])
       } else toast(message || summary(acts), { label: '撤销', run: undo })
       return true
     }
@@ -1354,6 +1385,11 @@
       step(t, '理解意图', r.local ? '没配 AI 或 AI 出错，改用本地规则（只能新增）'
         : !r.actions.length ? r.understood || '没有要改的，直接回答' : `${t.intent}${r.understood ? '：' + r.understood : ''}`)
 
+      if (r.remember) {
+        t.intent = '记住写法'
+        step(t, '记住', vocabLines(r.remember).join('\n'))
+        return endTurn(t, 'answer', r.reply || '记住了', [{ label: '看词库', run: openVocab }])
+      }
       if (r.summary) {
         const spec = { ...r.summary, ask: text }
         t.intent = '总结'
@@ -1372,6 +1408,7 @@
           { label: '记成一条', run: () => showReview([{ op: 'create', item: localParse(text) }], text, { parseId: r.parseId }, [], t) },
         ])
       }
+      if (r.fixed?.length) step(t, '纠正', r.fixed.map((f) => `「${f.from}」→「${f.to}」`).join('\n') + '\n（按你的词库和以前的记录）')
       step(t, acts.some((a) => a.op !== 'create') ? '对照日程' : '整理', acts.map((a) => describeAct(a) + (a.why ? `（${a.why}）` : '')).join('\n'))
 
       const drafts = toDrafts(acts)
@@ -1387,7 +1424,8 @@
         : acts.some((a) => a.op === 'delete') ? '要删除，先让你确认'
         : clashText.length ? '时间冲突，先让你确认'
         : !r.sure || acts.length !== r.actions.length ? 'AI 没把握，先让你确认' : ''
-      if (!why) return run(acts, { original: text, message: r.reply, parseId: r.parseId, turn: t, via: { mode: inputMode, text, turn: t.id } })
+      const moreFoot = (done) => (r.fixed || []).slice(0, 2).map((f) => ({ label: `不对，就是「${f.from}」`, run: () => revertFix(t, f, done) }))
+      if (!why) return run(acts, { original: text, message: r.reply, parseId: r.parseId, turn: t, via: { mode: inputMode, text, turn: t.id }, moreFoot })
       step(t, '等你确认', why, 'wait')
       showReview(acts, text, r, acts, t)
     }
@@ -1420,7 +1458,7 @@
       review = {
         text, parseId: r.parseId ?? null, modelActs: modelActs.map(({ why, ...a }) => a), saved: false, turn: t,
         msg: r.question || r.reply || '', ask: !!r.question,
-        drafts: toDrafts(acts),
+        drafts: toDrafts(acts).map((d) => d.item ? { ...d, aiTitle: d.item.title } : d),
       }
       $('#draftSaid').textContent = `“${text.length > 120 ? text.slice(0, 120) + '…' : text}”`
       renderDrafts()
@@ -1545,6 +1583,7 @@
       const stripped = final.map(({ newId, ...a }) => a)
       const outcome = canon(stripped) === canon(review.modelActs) ? 'confirmed' : 'edited'
       const t = review.turn
+      if (outcome === 'edited' && t?.mode === 'voice') learnFromEdits(review.drafts, review.text)
       if (t) step(t, '等你确认', outcome === 'edited' ? '你改过后保存' : '你确认了')
       const ok = await run(final, { original: review.text, message: review.ask ? '' : review.msg, parseId: review.parseId, outcome, turn: t, via: { mode: t?.mode ?? 'text', text: review.text, turn: t?.id } })
       if (!ok) { btn.disabled = false; btn.textContent = '重试'; return }
@@ -1666,6 +1705,105 @@
         }
       }
     }
+
+    // ---------- 个人词库：语音常把人名、地名听成同音字。词库每次都交给 AI 对照，改了会学，点"不对"就不再改 ----------
+    const vocabLines = (v) => [
+      ...(v.fixes || []).map((f) => `以后「${f.from}」都写成「${f.to}」`),
+      ...(v.words || []).filter((w) => !(v.fixes || []).some((f) => f.to === w)).map((w) => `常用词「${w}」`),
+    ]
+
+    /** 自动改错了：这次动过的条目里把改成的词换回原话，并记下"是真名，别改" */
+    async function revertFix(t, f, done) {
+      try {
+        for (const id of done.touched) {
+          const it = items.find((i) => i.id === id); if (!it) continue
+          const patch = {}
+          if (it.title.includes(f.to)) patch.title = it.title.split(f.to).join(f.from)
+          if ((it.note || '').includes(f.to)) patch.note = it.note.split(f.to).join(f.from)
+          if (Object.keys(patch).length) Object.assign(it, (await api(`/api/items/${id}`, { ...patch, via: { mode: 'manual', text: `改回「${f.from}」` } }, 'PATCH')).item)
+        }
+        await api('/api/vocab', { keep: [f.from], src: 'edit' })
+        cache(); render()
+        t.foot = t.foot.filter((b) => !b.label.includes(`「${f.from}」`))
+        step(t, '纠正', `已改回「${f.from}」，以后不会再把它改成「${f.to}」`)
+        saveTurn(t)
+      } catch (e) { toast(e.message || '改回失败') }
+    }
+
+    /** 两段标题只差一小段等长的汉字（"和陈杰开会" / "和陈洁开会"）：返回 [原来的, 改成的]；差别太大不算同音字 */
+    function homophoneDiff(a, b) {
+      let i = 0, j = 0
+      while (i < a.length && i < b.length && a[i] === b[i]) i++
+      while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++
+      let x = a.slice(i, a.length - j), y = b.slice(i, b.length - j)
+      if (!x || x.length !== y.length || x.length > 6 || !/^\p{Script=Han}+$/u.test(x + y)) return null
+      // 只差一个字时带上前面一个字（"杰"→"洁" 记成 "陈杰"→"陈洁"），单字太容易误伤
+      if (x.length === 1) {
+        if (i > 0 && /\p{Script=Han}/u.test(a[i - 1])) { x = a[i - 1] + x; y = b[i - 1] + y }
+        else if (j > 0 && /\p{Script=Han}/u.test(a[a.length - j])) { x += a[a.length - j]; y += b[b.length - j] }
+        else return null
+      }
+      return [x, y]
+    }
+    /** 确认卡片里改了 AI 写的标题：原话里有的词被你改掉 → 记成纠错对照；AI 改掉了原话里的词又被你改回去 → 是真名 */
+    function learnFromEdits(drafts, said) {
+      const fixes = [], keep = []
+      for (const d of drafts) {
+        if (!d.aiTitle || !d.item) continue
+        const pair = homophoneDiff(d.aiTitle, d.item.title.trim()); if (!pair) continue
+        const [from, to] = pair
+        if (said.includes(from) && !said.includes(to)) fixes.push({ from, to })
+        else if (said.includes(to) && !said.includes(from)) keep.push(to)
+      }
+      if (fixes.length || keep.length) {
+        api('/api/vocab', { fixes, keep, src: 'edit' }).then(() => toast(fixes.length ? `记住了：以后「${fixes[0].from}」写成「${fixes[0].to}」` : `记住了：「${keep[0]}」是真名`)).catch(() => {})
+      }
+    }
+
+    // 词库页面：看、删、手动加、从以前的记录里找
+    let vocab = null
+    async function openVocab() {
+      $('#vocabBody').innerHTML = '<div class="spinner"></div>'
+      open('#vocabSheet')
+      try { vocab = (await api('/api/vocab', null, 'GET')).vocab; renderVocab() } catch (e) { $('#vocabBody').innerHTML = `<div class="empty">${esc(e.message)}</div>` }
+    }
+    const SRC = { import: '导入', text: '打字', say: '你说的', edit: '你改的', items: '以前的记录', manual: '手动' }
+    function renderVocab() {
+      const chip = (type, w, label, title = '') => `<span class="vchip"${title ? ` title="${esc(title)}"` : ''}>${label}<button data-vdel="${type}" data-w="${esc(w)}" aria-label="删除">×</button></span>`
+      const words = [...vocab.words].sort((a, b) => b.at - a.at)
+      $('#vocabBody').innerHTML = `
+        <h4 class="vhead">纠错对照 <small>原话里出现左边的词，就写成右边</small></h4>
+        <div class="vlist">${vocab.fixes.map((f) => chip('fix', f.from, `${esc(f.from)} → <b>${esc(f.to)}</b>`, SRC[f.src])).join('') || '<span class="vnone">还没有。在确认卡片里改过名字，或者说"记住，陈洁是洁白的洁"就会有</span>'}</div>
+        <h4 class="vhead">常用词 <small>${words.length} 个，听起来像的优先写成它们</small></h4>
+        <div class="vlist">${words.map((x) => chip('word', x.w, esc(x.w), `${SRC[x.src] || ''}${x.n > 1 ? ` · ${x.n} 次` : ''}`)).join('') || '<span class="vnone">导入聊天、纪要，或者打字记的名字会自动加进来</span>'}</div>
+        <h4 class="vhead">是真名，别改 <small>点过"不对"的</small></h4>
+        <div class="vlist">${vocab.keep.map((k) => chip('keep', k.w, esc(k.w))).join('') || '<span class="vnone">还没有</span>'}</div>`
+    }
+    $('#vocabBody').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-vdel]'); if (!b) return
+      try { vocab = (await api('/api/vocab', { op: 'remove', type: b.dataset.vdel, w: b.dataset.w })).vocab; renderVocab() } catch (err) { toast(err.message) }
+    })
+    $('#vocabAdd').onsubmit = async (e) => {
+      e.preventDefault()
+      const from = $('#vocabWrong').value.trim(), to = $('#vocabRight').value.trim()
+      if (!to) return toast('填上正确的写法')
+      try {
+        vocab = (await api('/api/vocab', from ? { fixes: [{ from, to }], src: 'manual' } : { words: [to], src: 'manual' })).vocab
+        $('#vocabWrong').value = $('#vocabRight').value = ''
+        renderVocab()
+      } catch (err) { toast(err.message) }
+    }
+    $('#vocabScan').onclick = async () => {
+      if (!caps.ai) return toast('要先配置 AI')
+      const btn = $('#vocabScan')
+      btn.disabled = true; btn.textContent = '在找…'
+      try {
+        const r = await api('/api/vocab', { op: 'scan' })
+        vocab = r.vocab; renderVocab()
+        toast(r.added ? `找到 ${r.added} 个新词` : '没有找到新词')
+      } catch (err) { toast(err.message) } finally { btn.disabled = false; btn.textContent = '从以前打字、导入的记录里找常用词' }
+    }
+    $('#vocabBtn').onclick = () => { close($('#accountSheet')); openVocab() }
 
     // ---------- 总结：一段时间（或某件事）交给 AI 写，出来以后能复制、存成一条、把没做完的挪走、接着改 ----------
     const monthEnd = (k) => { const d = fromKey(k); return keyOf(new Date(d.getFullYear(), d.getMonth() + 1, 0)) }

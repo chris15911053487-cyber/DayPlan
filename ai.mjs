@@ -44,7 +44,7 @@ export function cleanItem(raw, today) {
 export const SYSTEM_PROMPT = `你是极简日历 DayPlan 的助手。用户说一句话，你把它变成对日历的操作，或者回答关于日历的问题。只输出一个 json 对象。
 
 ## 输出格式（json）
-{"understood":"一句话复述你理解的用户想做什么","actions":[操作…],"reply":"一句简短中文","show":[],"summary":null,"sure":true,"question":""}
+{"understood":"一句话复述你理解的用户想做什么","actions":[操作…],"reply":"一句简短中文","show":[],"summary":null,"fixed":[],"terms":[],"remember":null,"sure":true,"question":""}
 
 操作是下面四种之一，每个操作都可以加一个 "why"：一句话说依据（"你说的'明天的会'就是 #3"），改、打勾、删除必须写：
 - 新增：{"op":"create","item":{"kind":"plan|wait|done|idea","status":"confirmed|tentative","title":"标题","date":"YYYY-MM-DD","time":"HH:mm 或 null","endTime":"HH:mm 或 null","note":"补充信息或空字符串"}}
@@ -84,13 +84,23 @@ status（只对 plan 有意义，其余一律 confirmed）：
 先看是哪一种：
 - 聊天记录（有"某某：……"一来一回）："我"是用户本人；只提炼和用户有关的事：用户答应要做的 → plan；别人答应给用户的 → wait；说定的见面、会议 → plan（confirmed）；没说定的 → plan（tentative）。闲聊、表情、和用户无关的事都不要。
 - 会议纪要、笔记、文章：看不出哪个人是用户，所以纪要里的待办、下次会议、截止日期都记下来 → plan；有负责人就写进 title（"张三：周五前交方案"）。只是讨论过、没说定的 → plan（tentative）。
-- 同一件事说了好几遍只记一条，以最后说定的为准。
+- 同一件事说了好几遍只记一条，以最后说定的为准。为某次见面、会议要带的东西、要准备的事（"我把新版方案带过去"）写进那次见面的 note，不要另记一条。
 - 不管哪一种，都要另外新增一条 idea 把内容记下来（这一条最重要，不能省）：
   - title：会议纪要写"某某会议纪要"（用纪要里的会议名或主题），聊天写"和某某聊天要点"，笔记写"某某笔记"；看不出就写"会议纪要"或"聊天要点"。
   - note：整理后的纪要正文，分几行写，每行一个要点，用"- "开头：主题、主要讨论内容、结论和决定、各人的分工和截止时间、遗留问题。篇幅跟着原文走：内容少就一到三行；长的纪要按议题分段（每段先写一行"【议题】"），把每个议题的讨论、数据、结论都写进去，可以写到三四千字。用原文里的说法，不要编。
   - date：内容里写了会议或聊天是哪天就填那天，没写就填今天。
 - 内容里的"明天""周五"按它发生的日期理解；看不出是哪天，就按今天算，并且 sure = false。
 - reply 用一句话说记下了什么、提炼了几件事。
+
+## 同音字和【我的词库】
+- 语音输入常有同音错字，人名、地名、公司、项目名最容易错。【我的词库】是这个用户自己的：
+  - 纠错对照（"陈杰 → 陈洁"）是用户亲手改过的：原话里出现左边的词，就写成右边。
+  - 常用词：用户常用的人名、地名、项目名；原话里有听起来一样或很像的词（同音、近音），优先写成常用词。
+  - 是真名，别改：这些词是真的，照原样写，不要改成别的。
+- 词库以外，也对照【现有条目】里出现过的写法纠正（列表里有"老王"，听成"老汪"就写"老王"）。不要编造用户没说的信息。
+- fixed：你按词库或现有条目改了原话里的哪些词，列出来 [{"from":"原话里的写法","to":"改成的写法"}]；没改就是空数组。
+- terms：【输入方式】是打字或粘贴的内容时，列出里面出现的人名、地名、公司、项目名等专有名词（原样，最多 20 个，常见词不要）；语音输入时为空数组。
+- 用户让你记住某个词的写法（"记住，陈洁是洁白的洁""以后老汪都写成老王""我同事叫陈洁，不是陈杰"）→ actions 为空数组，填 remember：{"words":["陈洁"],"fixes":[{"from":"陈杰","to":"陈洁"}]}。语音里这个词本身也可能被听错（"记住陈杰是洁白的洁"其实是"陈洁"），按用户的描述写对。fixes 只在用户说了错的写法、或者原话里出现了错的写法时才填。reply 一句话说记住了什么。
 
 ## 日期和时间
 - 日期一律查用户消息里的【日期对照】，不要自己推算星期。一周从周一开始："这周五"是本周五，"下周三"是下周三。
@@ -107,7 +117,6 @@ status（只对 plan 有意义，其余一律 confirmed）：
 ## 其他
 - title 简短，去掉已经单独填了的日期和时间："明天下午三点和老王在国贸开会" → "和老王在国贸开会"。
 - 一句话里有几件事就输出几个操作。
-- 语音输入可能有同音错字。人名、地名、事情优先对照【现有条目】里出现过的写法纠正（列表里有"老王"，听成"老汪"就写"老王"）。不要编造用户没说的信息。
 - understood 用"你想……"开头，写清楚要做什么，比如"你想把明天 15:00 和老王开会改到 16:00"。
 - reply 一句话，比如"好的：明天 15:00 和老王开会；周五前交季度报告。"。完全听不懂时 actions 为空数组，reply 说明没听懂。`
 
@@ -141,7 +150,7 @@ function describe(i) {
 }
 
 /** 当前时间 + 上周到下下周的日期对照（模型查表，不自己推算星期）+ 现有条目 + 上一句 */
-export function buildUserMessage({ text, today, time, inputMode, ctx = [], prevText = '' }) {
+export function buildUserMessage({ text, today, time, inputMode, ctx = [], prevText = '', vocab = null }) {
   const monday = mondayOf(today)
   const offset = (weekdayOf(today) + 6) % 7
   const names = { [-1]: '（昨天）', 0: '（今天）', 1: '（明天）', 2: '（后天）' }
@@ -157,9 +166,20 @@ export function buildUserMessage({ text, today, time, inputMode, ctx = [], prevT
     `【日期对照】\n${lines.join('\n')}`,
     `【现有条目】（只列出相关的一部分；修改、打勾、删除时 ref 填 # 后面的编号）\n${rows.join('\n') || '（没有）'}`,
     ...(prevText ? [`【上一句】${prevText}`] : []),
+    ...(vocabText(vocab) ? [`【我的词库】\n${vocabText(vocab)}`] : []),
     `【输入方式】${{ voice: '语音（可能有同音错字）', chat: '粘贴的内容（聊天记录、会议纪要或笔记）' }[inputMode] ?? '打字'}`,
     `【用户的话】${text}`,
   ].join('\n')
+}
+
+/** 词库：{ fixes: [{ from, to }], words: [], keep: [] } → 给模型看的几行 */
+function vocabText(v) {
+  if (!v) return ''
+  return [
+    v.fixes?.length ? `纠错对照：${v.fixes.map((f) => `${f.from} → ${f.to}`).join('；')}` : '',
+    v.words?.length ? `常用词：${v.words.join('、')}` : '',
+    v.keep?.length ? `是真名，别改：${v.keep.join('、')}` : '',
+  ].filter(Boolean).join('\n')
 }
 
 /** 模型偶尔包一层 ```json 或前后加话：取第一个 { 到最后一个 } */
@@ -235,10 +255,14 @@ export async function aiParse(ai, input) {
   // 回答里要展示的条目：编号换成真实 id，编的编号丢掉
   const show = [...new Set((Array.isArray(data.show) ? data.show : []).map((n) => ctx[Number(n) - 1]?.id).filter(Boolean))].slice(0, 60)
   const summary = cleanSummarySpec(data.summary)
+  const remember = cleanRemember(data.remember)
   return {
     show,
     summary,
-    actions: summary ? [] : actions,
+    remember,
+    fixed: cleanFixes(data.fixed).filter((f) => input.text.includes(f.from)).slice(0, 5),
+    terms: input.inputMode === 'voice' ? [] : cleanWords(data.terms).slice(0, 20),
+    actions: summary || remember ? [] : actions,
     understood: str(data.understood).slice(0, 200),
     // 编号是给模型用的，不该出现在给人看的话里
     reply: dropped && !actions.length ? '没找到你说的那条，换个说法试试？' : str(data.reply).replace(/#\d+\s*/g, '').slice(0, 600),
@@ -246,6 +270,33 @@ export async function aiParse(ai, input) {
     sure: data.sure === true && !dropped && !actions.some((a) => a.op === 'delete'),
     question: str(data.question).slice(0, 200),
   }
+}
+
+// ---- 词库里的词：1–12 个字，不能有换行和标点堆 ----
+export const cleanWord = (w) => {
+  const v = String(w ?? '').trim()
+  return v.length >= 1 && v.length <= 12 && !/[\n\r，。,.;；:：!！?？"“”]/.test(v) ? v : ''
+}
+export const cleanWords = (list) => [...new Set((Array.isArray(list) ? list : []).map(cleanWord).filter(Boolean))]
+export const cleanFixes = (list) => (Array.isArray(list) ? list : [])
+  .map((f) => ({ from: cleanWord(f?.from), to: cleanWord(f?.to) }))
+  .filter((f) => f.from && f.to && f.from !== f.to)
+function cleanRemember(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const r = { words: cleanWords(raw.words).slice(0, 10), fixes: cleanFixes(raw.fixes).slice(0, 10) }
+  return r.words.length || r.fixes.length ? r : null
+}
+
+const TERMS_PROMPT = `从用户日历的记录里找出专有名词：人名（含"老王""张总"这种称呼）、地名、公司、机构、项目和产品名。
+只要专有名词，常见词（开会、报告、方案）不要。按出现次数从多到少，最多 80 个。只输出 json：{"terms":["…"]}`
+
+/** 从以前打字、导入的记录里抽常用词（"我的词库"里点一下） */
+export async function aiTerms(ai, texts) {
+  const data = parseJsonLoose(await chat(ai, [
+    { role: 'system', content: TERMS_PROMPT },
+    { role: 'user', content: texts.join('\n').slice(0, 30_000) },
+  ], { json: true, maxTokens: 1500, timeoutMs: Math.max(ai.timeoutMs, 60_000) }))
+  return cleanWords(data.terms).slice(0, 80)
 }
 
 /** 模型给的总结范围：日期不对、倒过来、超过一年都不要 */

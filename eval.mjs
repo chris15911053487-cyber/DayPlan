@@ -15,6 +15,9 @@
 //   "summary": {"covers":["2026-10-01"],"topicHas":["首页"]}            跟进某件事：范围要包含这些天，主题或关键词里要有这些字
 //   "summary": null                                                    不该当成总结
 // 不写 summary 就不检查。
+// 个人词库：input 里可以带 "vocab": {"fixes":[{"from":"陈杰","to":"陈洁"}],"words":["陈洁"],"keep":["陈杰"]}；
+//   "remember": {"words":["陈洁"],"fixes":[{"from":"陈杰","to":"陈洁"}]}   说"记住……"时必须记下这些（可以多记）
+//   "termsHas": ["陈洁","国贸"]                                         打字、导入时抽出的专有名词里必须有这些
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -71,7 +74,8 @@ function compare(c, actual) {
     if (e.op === 'create') {
       for (const k of ['kind', 'status', 'date', 'time', 'endTime']) if (e.item[k] !== a.item[k]) diffs.push(`${k} 应为 ${e.item[k]}，实际 ${a.item[k]}`)
       for (const w of e.titleHas ?? []) if (!a.item.title.includes(w)) diffs.push(`标题里应有「${w}」，实际「${a.item.title}」`)
-      for (const w of e.noteHas ?? []) if (!a.item.note.includes(w)) diffs.push(`备注里应有「${w}」，实际「${a.item.note.slice(0, 60)}${a.item.note.length > 60 ? '…' : ''}」`)
+      // 模型常在中英文之间加空格（"方案 B"），比的时候去掉空白
+      for (const w of e.noteHas ?? []) if (!a.item.note.replace(/\s/g, '').includes(w.replace(/\s/g, ''))) diffs.push(`备注里应有「${w}」，实际「${a.item.note.slice(0, 60)}${a.item.note.length > 60 ? '…' : ''}」`)
       if (!e.titleHas && e.item.title !== a.item.title) notes.push(`标题「${e.item.title}」/「${a.item.title}」`)
     } else if (e.op === 'update') {
       const keys = new Set([...Object.keys(e.patch), ...Object.keys(a.patch)])
@@ -103,6 +107,21 @@ function compareSummary(c, s) {
   return errors
 }
 
+/** 词库：说"记住"记下了什么、打字导入抽出了哪些词 */
+function compareVocab(c, out) {
+  const errors = []
+  if (c.remember) {
+    const r = out.remember
+    if (!r) errors.push('应该记住写法，实际没有')
+    else {
+      for (const w of c.remember.words ?? []) if (!r.words.includes(w) && !r.fixes.some((f) => f.to === w)) errors.push(`应记住「${w}」，实际 ${JSON.stringify(r)}`)
+      for (const f of c.remember.fixes ?? []) if (!r.fixes.some((x) => x.from === f.from && x.to === f.to)) errors.push(`应记住「${f.from} → ${f.to}」，实际 ${JSON.stringify(r.fixes)}`)
+    }
+  }
+  for (const w of c.termsHas ?? []) if (!out.terms.includes(w)) errors.push(`抽出的词里应有「${w}」，实际 ${JSON.stringify(out.terms)}`)
+  return errors
+}
+
 const only = args.only
 const cases = [...(only === 'log' ? [] : seedCases()), ...(only === 'seed' ? [] : logCases())]
 if (!cases.length) {
@@ -120,7 +139,7 @@ await Promise.all(Array.from({ length: 4 }, async () => {
     try {
       const out = await aiParse(cfg.ai, c.input)
       const r = compare(c, out.actions)
-      results[i] = { errors: [...r.errors, ...compareSummary(c, out.summary)], notes: r.notes, out }
+      results[i] = { errors: [...r.errors, ...compareSummary(c, out.summary), ...compareVocab(c, out)], notes: r.notes, out }
     } catch (err) {
       results[i] = { errors: [`调用失败：${err.message}`], notes: [] }
     }

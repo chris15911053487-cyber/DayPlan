@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { extname, join, normalize } from 'node:path'
 import { ROOT, cfg } from './config.mjs'
-import { DATE_RE, TIME_RE, aiParse, aiSummary, buildContext, cleanItem, cleanSummarySpec, pickForSummary } from './ai.mjs'
+import { DATE_RE, TIME_RE, aiParse, aiSummary, aiTerms, buildContext, cleanFixes, cleanItem, cleanSummarySpec, cleanWord, cleanWords, pickForSummary } from './ai.mjs'
 import { createAuth, ipOf, makeSaver, sessionCookie, tokenOf } from './auth.mjs'
 
 const PUBLIC = join(ROOT, 'public')
@@ -39,18 +39,51 @@ function storeOf(uid) {
     const dir = join(cfg.dataDir, 'u', uid)
     await mkdir(dir, { recursive: true })
     const readList = async (file, key) => existsSync(file) ? (JSON.parse(await readFile(file, 'utf8'))[key] ?? []) : []
+    const vocabFile = join(dir, 'vocab.json')
     const st = {
       items: await readList(join(dir, 'items.json'), 'items'),
       turns: await readList(join(dir, 'turns.json'), 'turns'),
+      vocab: { words: [], fixes: [], keep: [], ...(existsSync(vocabFile) ? JSON.parse(await readFile(vocabFile, 'utf8')) : {}) },
     }
     st.saveItems = makeSaver(join(dir, 'items.json'), () => ({ items: st.items }))
     st.saveTurns = makeSaver(join(dir, 'turns.json'), () => ({ turns: st.turns }))
+    st.saveVocab = makeSaver(vocabFile, () => st.vocab)
     return st
   })().catch((err) => { stores.delete(uid); throw err }))
   return stores.get(uid)
 }
 
 const ID_RE = /^[\w-]{8,64}$/
+
+// ---- 个人词库：语音常把人名、地名听成同音字，每次解析都交给模型对照 ----
+// words 常用词（导入的聊天纪要、打字、说"记住"、从以前的记录里找），fixes 纠错对照（你改过的），keep 是真名别改（点过"不对"的）
+const VOCAB_SRC = ['import', 'text', 'say', 'edit', 'items', 'manual']
+const VOCAB_MAX = { words: 400, fixes: 200, keep: 200 }
+
+function vocabAdd(v, { words = [], fixes = [], keep = [] }, src) {
+  const at = Date.now()
+  src = VOCAB_SRC.includes(src) ? src : 'manual'
+  for (const w of keep) {
+    v.fixes = v.fixes.filter((f) => f.from !== w)
+    v.keep = [...v.keep.filter((k) => k.w !== w), { w, at }].slice(-VOCAB_MAX.keep)
+  }
+  for (const f of fixes) {
+    v.keep = v.keep.filter((k) => k.w !== f.from)
+    v.fixes = [...v.fixes.filter((x) => x.from !== f.from), { ...f, src, at }].slice(-VOCAB_MAX.fixes)
+    words = [...words, f.to]
+  }
+  for (const w of words) {
+    const old = v.words.find((x) => x.w === w)
+    // 再出现一次就挪到最后（最近用过的不会被挤掉）
+    v.words = [...v.words.filter((x) => x.w !== w), { w, src: old?.src ?? src, n: (old?.n ?? 0) + 1, at }].slice(-VOCAB_MAX.words)
+  }
+}
+
+/** 发给模型的词库：纠错对照全给；常用词按次数和新旧挑 300 个 */
+function vocabForPrompt(v) {
+  const words = [...v.words].sort((a, b) => b.n - a.n || b.at - a.at).slice(0, 300).map((x) => x.w)
+  return { fixes: v.fixes.map(({ from, to }) => ({ from, to })), words, keep: v.keep.map((k) => k.w) }
+}
 
 // ---- 变更记录：每条日程的每一次变动，什么时候、从哪来（语音 / 打字 / 导入聊天 / 手动 / 助手 / 撤销）、哪句原话、改了什么 ----
 const HISTORY_MAX = 50
@@ -243,7 +276,7 @@ async function handle(req, res) {
   const user = url.pathname.startsWith('/api/') ? auth.userOf(tokenOf(req)) : null
   if (url.pathname.startsWith('/api/') && !user) throw new HttpError(401, '请先登录')
   if (url.pathname === '/api/me') return send(res, 200, { user })
-  const st = user && /^\/api\/(parse|turns|summary|items)\b/.test(url.pathname) ? await storeOf(user.id) : null
+  const st = user && /^\/api\/(parse|turns|summary|items|vocab)\b/.test(url.pathname) ? await storeOf(user.id) : null
 
   if (url.pathname === '/api/speech' && req.method === 'POST') {
     if (!asrEnabled) throw new HttpError(503, '语音识别还没配置，先打字吧')
@@ -274,6 +307,7 @@ async function handle(req, res) {
       inputMode,
       ctx: buildContext(st.items, today, prevIds),
       prevText: String(body.prevText ?? '').trim().slice(0, 500),
+      vocab: vocabForPrompt(st.vocab),
     }
     let output
     try {
@@ -281,6 +315,12 @@ async function handle(req, res) {
     } catch (err) {
       console.error('[parse]', err.message)
       throw new HttpError(502, 'AI 解析失败')
+    }
+    // 词库自己长：说了"记住"的；打字、导入的内容里的专有名词（语音的可能本身就听错了，不收）
+    if (output.remember || output.terms.length) {
+      if (output.remember) vocabAdd(st.vocab, output.remember, 'say')
+      if (output.terms.length) vocabAdd(st.vocab, { words: output.terms }, inputMode === 'chat' ? 'import' : 'text')
+      await st.saveVocab()
     }
     const parseId = randomUUID()
     logParse({ type: 'parse', id: parseId, uid: user.id, model: cfg.ai.model, input, output })
@@ -308,6 +348,39 @@ async function handle(req, res) {
       else st.turns = [...st.turns, turn].slice(-MAX_TURNS)
       await st.saveTurns()
       return send(res, 200, { ok: true })
+    }
+  }
+
+  // 词库：GET 看全部；POST 加（words / fixes / keep，可以一次几样）、删（remove）、从以前的记录里找（scan）
+  if (url.pathname === '/api/vocab') {
+    if (req.method === 'GET') return send(res, 200, { vocab: st.vocab })
+    if (req.method === 'POST') {
+      const body = await readJson(req, 16 * 1024)
+      if (body.op === 'remove') {
+        const w = cleanWord(body.w)
+        if (body.type === 'fix') st.vocab.fixes = st.vocab.fixes.filter((f) => f.from !== w)
+        else if (body.type === 'keep') st.vocab.keep = st.vocab.keep.filter((k) => k.w !== w)
+        else st.vocab.words = st.vocab.words.filter((x) => x.w !== w)
+      } else if (body.op === 'scan') {
+        if (!aiEnabled) throw new HttpError(503, 'AI 未配置')
+        // 只看打出来的字（打字、导入、手动），语音记的可能本身就是错字
+        const typed = st.items.filter((i) => (historyOf(i)[0]?.via ?? 'manual') !== 'voice')
+        const texts = typed.slice(-800).map((i) => [i.title, i.note].filter(Boolean).join('：'))
+        if (!texts.length) throw new HttpError(400, '还没有打字或导入的记录')
+        let terms
+        try { terms = await aiTerms(cfg.ai, texts) } catch (err) {
+          console.error('[vocab]', err.message)
+          throw new HttpError(502, '没找成，再试一次')
+        }
+        const before = st.vocab.words.length
+        vocabAdd(st.vocab, { words: terms.filter((w) => !st.vocab.words.some((x) => x.w === w)) }, 'items')
+        await st.saveVocab()
+        return send(res, 200, { vocab: st.vocab, added: st.vocab.words.length - before })
+      } else {
+        vocabAdd(st.vocab, { words: cleanWords(body.words), fixes: cleanFixes(body.fixes), keep: cleanWords(body.keep) }, body.src)
+      }
+      await st.saveVocab()
+      return send(res, 200, { vocab: st.vocab })
     }
   }
 
