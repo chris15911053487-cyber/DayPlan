@@ -8,7 +8,13 @@
 //
 // 解析记录（data/parse-log.jsonl）里：你改过再保存的（edited）最有价值，模型当时就是错在那里；
 // 确认原样保存的（confirmed）和直接执行没撤销的（auto）当作回归用例；撤销、取消的不知道正确答案，跳过。
-// 日期、时间、类型、改哪条必须一致；标题措辞不同只提示，不算错（手写用例可以用 titleHas 要求标题里必须有某些字）。
+// 日期、时间、类型、改哪条必须一致；标题措辞不同只提示，不算错（手写用例可以用 titleHas 要求标题里必须有某些字，
+// noteHas 要求备注里必须有某些字，比如导入会议纪要时纪要那一条要写进关键结论）。
+// 手写用例还可以写 summary，检查"要总结"有没有判断对：
+//   "summary": {"from":"…","to":"…","style":"self|report","topic":""}   范围、写法必须一致，topic 为空字符串表示不该有主题
+//   "summary": {"covers":["2026-10-01"],"topicHas":["首页"]}            跟进某件事：范围要包含这些天，主题或关键词里要有这些字
+//   "summary": null                                                    不该当成总结
+// 不写 summary 就不检查。
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -65,6 +71,7 @@ function compare(c, actual) {
     if (e.op === 'create') {
       for (const k of ['kind', 'status', 'date', 'time', 'endTime']) if (e.item[k] !== a.item[k]) diffs.push(`${k} 应为 ${e.item[k]}，实际 ${a.item[k]}`)
       for (const w of e.titleHas ?? []) if (!a.item.title.includes(w)) diffs.push(`标题里应有「${w}」，实际「${a.item.title}」`)
+      for (const w of e.noteHas ?? []) if (!a.item.note.includes(w)) diffs.push(`备注里应有「${w}」，实际「${a.item.note.slice(0, 60)}${a.item.note.length > 60 ? '…' : ''}」`)
       if (!e.titleHas && e.item.title !== a.item.title) notes.push(`标题「${e.item.title}」/「${a.item.title}」`)
     } else if (e.op === 'update') {
       const keys = new Set([...Object.keys(e.patch), ...Object.keys(a.patch)])
@@ -80,6 +87,20 @@ function compare(c, actual) {
   }
   for (const a of rest) errors.push(`多出：${fmt(a)}`)
   return { errors, notes }
+}
+
+/** "要总结"的判断：范围、写法、主题 */
+function compareSummary(c, s) {
+  if (!('summary' in c)) return []
+  const e = c.summary
+  if (e === null) return s ? [`不该当成总结，实际要总结 ${s.from}–${s.to}`] : []
+  if (!s) return ['应该当成总结，实际没有']
+  const errors = []
+  for (const k of ['from', 'to', 'style']) if (k in e && e[k] !== s[k]) errors.push(`总结 ${k} 应为 ${e[k]}，实际 ${s[k]}`)
+  for (const d of e.covers ?? []) if (d < s.from || d > s.to) errors.push(`总结范围应包含 ${d}，实际 ${s.from}–${s.to}`)
+  if (e.topic === '' && s.topic) errors.push(`不该有主题，实际「${s.topic}」`)
+  for (const w of e.topicHas ?? []) if (![s.topic, ...s.keywords].some((x) => x.includes(w))) errors.push(`主题或关键词里应有「${w}」，实际「${s.topic}」${JSON.stringify(s.keywords)}`)
+  return errors
 }
 
 const only = args.only
@@ -98,7 +119,8 @@ await Promise.all(Array.from({ length: 4 }, async () => {
     const i = next++, c = cases[i]
     try {
       const out = await aiParse(cfg.ai, c.input)
-      results[i] = { ...compare(c, out.actions), out }
+      const r = compare(c, out.actions)
+      results[i] = { errors: [...r.errors, ...compareSummary(c, out.summary)], notes: r.notes, out }
     } catch (err) {
       results[i] = { errors: [`调用失败：${err.message}`], notes: [] }
     }
