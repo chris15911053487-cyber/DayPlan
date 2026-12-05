@@ -228,6 +228,62 @@
     @keyframes wave { 50% { transform: scaleY(.35); } }
     .dock-hint { color: var(--muted); font-size: 13px; user-select: none; }
 
+    /* 处理过程：说完话浮在麦克风上方 */
+    .turn {
+      position: fixed; left: 50%; bottom: calc(176px + env(safe-area-inset-bottom)); z-index: 20;
+      transform: translateX(-50%); width: min(calc(100% - 32px), 428px);
+      background: var(--surface); border-radius: 18px; box-shadow: 0 12px 40px rgba(20, 30, 60, .18);
+      padding: 10px 14px 12px; animation: up .2s ease;
+    }
+    .turn[hidden] { display: none; }
+    .has-turn .app { padding-bottom: calc(300px + env(safe-area-inset-bottom)); } /* 列表能滚到卡片上面 */
+    .turn-head { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 12px; font-weight: 600; }
+    .turn-head > span { flex: 1; }
+    .turn-head .close { width: 26px; height: 26px; font-size: 16px; border-radius: 8px; }
+    .turn-toggle { height: 26px; padding: 0 8px; margin-right: 6px; border-radius: 8px; font-size: 12px; color: var(--blue); }
+    .turn-toggle[hidden] { display: none; }
+    .turn-result { margin-top: 4px; font-size: 14px; line-height: 1.55; color: var(--ink); white-space: pre-line; }
+    .turn:not(.collapsed) .turn-result, .turn.collapsed #turnSteps { display: none; }
+    .turn #turnSteps { max-height: 30vh; overflow: auto; margin-top: 4px; }
+    .turn-foot { display: flex; justify-content: flex-end; gap: 8px; }
+    .turn-foot:not(:empty) { margin-top: 8px; }
+    .turn-foot button { height: 32px; padding: 0 14px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--blue); background: var(--blue-soft); }
+    .steps { list-style: none; margin: 0; padding: 0; }
+    .st { display: flex; gap: 10px; padding: 6px 0; }
+    .st > i {
+      flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%;
+      background: var(--green-soft); box-shadow: inset 0 0 0 1.5px var(--green); position: relative;
+    }
+    .st > i::after { content: ''; position: absolute; left: 5px; top: 3px; width: 4px; height: 7px; border: solid var(--green); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }
+    .st.run > i { background: none; box-shadow: none; border: 2px solid var(--faint); border-top-color: var(--blue); animation: spin .8s linear infinite; }
+    .st.run > i::after, .st.wait > i::after, .st.warn > i::after { display: none; }
+    .st.wait > i { background: var(--amber-soft); box-shadow: inset 0 0 0 1.5px var(--amber); }
+    .st.warn > i { background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--red); }
+    .st > div { flex: 1; min-width: 0; }
+    .st b { font-size: 13px; color: var(--ink); }
+    .st small { margin-left: 6px; color: var(--muted); font-size: 11px; }
+    .st p { margin: 2px 0 0; font-size: 13px; line-height: 1.55; color: var(--ink-2); white-space: pre-line; word-break: break-word; }
+    .st.warn p { color: var(--red); }
+    .proc { margin: -4px 0 12px; font-size: 13px; }
+    .proc summary { color: var(--muted); cursor: pointer; }
+    .proc .steps { margin-top: 6px; padding: 4px 12px; border-radius: 12px; background: var(--surface-2); }
+
+    /* 变更记录、对话记录 */
+    .hist { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--line); }
+    .hist li { position: relative; padding: 0 0 12px; }
+    .hist li::before { content: ''; position: absolute; left: -19px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
+    .hist-meta { color: var(--muted); font-size: 12px; }
+    .hist-what { margin-top: 2px; font-size: 13.5px; color: var(--ink); line-height: 1.5; }
+    .hist-said { margin-top: 2px; font-size: 13px; color: var(--ink-2); line-height: 1.55; }
+    .h-turn { padding: 12px 0; border-top: 1px solid var(--line); }
+    .h-turn:first-child { border-top: 0; padding-top: 0; }
+    .h-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+    .h-said { margin: 4px 0 2px; font-size: 14px; font-weight: 600; line-height: 1.5; }
+    .h-turn details summary { color: var(--muted); font-size: 12px; cursor: pointer; margin-top: 4px; }
+    .h-turn .steps { margin-top: 4px; }
+    details.full p { margin: 6px 0 0; }
+    details.full summary { color: var(--muted); font-size: 12px; cursor: pointer; }
+
     /* 底部弹层 */
     .backdrop {
       position: fixed; inset: 0; z-index: 40;
@@ -297,8 +353,8 @@
     @keyframes spin { to { transform: rotate(360deg); } }
 
     .toast {
-      position: fixed; left: 50%; bottom: calc(176px + env(safe-area-inset-bottom)); z-index: 50;
-      transform: translate(-50%, 10px); opacity: 0; pointer-events: none;
+      position: fixed; left: 50%; top: calc(14px + env(safe-area-inset-top)); z-index: 50;
+      transform: translate(-50%, -10px); opacity: 0; pointer-events: none;
       display: flex; align-items: center; gap: 14px; width: max-content;
       max-width: calc(100% - 32px); padding: 10px 15px; border-radius: 12px; line-height: 1.5;
       color: var(--on-inverse); background: var(--inverse); font-size: 13px;
@@ -321,6 +377,9 @@
         <span id="yearTitle" class="num"></span>
       </div>
       <div class="head-actions">
+        <button class="icon-btn" id="historyBtn" aria-label="对话记录">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
         <button class="today-btn" id="todayBtn">今天</button>
         <button class="icon-btn" id="prevBtn" aria-label="上个月">‹</button>
         <button class="icon-btn" id="nextBtn" aria-label="下个月">›</button>
@@ -396,16 +455,19 @@
     </div>
   </div>
 
-  <!-- 回答（问问题、没听懂时） -->
-  <div class="backdrop" id="answerSheet">
+  <!-- 处理过程 -->
+  <section class="turn" id="turn" hidden aria-live="polite">
+    <div class="turn-head"><span id="turnMode"></span><button class="turn-toggle" id="turnToggle"></button><button class="close" id="turnClose" aria-label="关闭">×</button></div>
+    <ol class="steps" id="turnSteps"></ol>
+    <div class="turn-result" id="turnResult"></div>
+    <div class="turn-foot" id="turnFoot"></div>
+  </section>
+
+  <!-- 对话记录 -->
+  <div class="backdrop" id="historySheet">
     <div class="sheet">
-      <div class="sheet-head"><h3>回答</h3><button class="close" data-close aria-label="关闭">×</button></div>
-      <div class="said" id="answerSaid"></div>
-      <p class="answer" id="answerText"></p>
-      <div class="actions">
-        <button class="btn ghost" id="answerAdd">记成一条</button>
-        <button class="btn primary" data-close>好的</button>
-      </div>
+      <div class="sheet-head"><h3>对话记录</h3><button class="close" data-close aria-label="关闭">×</button></div>
+      <div id="historyBody"></div>
     </div>
   </div>
 
@@ -629,7 +691,7 @@
       const check = e.target.closest('[data-check]')
       if (check) {
         const it = items.find((i) => i.id === check.dataset.check)
-        if (it) mutate(() => { it.done = !it.done }, () => api(`/api/items/${it.id}`, { done: it.done }, 'PATCH'))
+        if (it) mutate(() => { it.done = !it.done }, async () => Object.assign(it, (await api(`/api/items/${it.id}`, { done: it.done, via: { mode: 'manual' } }, 'PATCH')).item))
         return
       }
       const row = e.target.closest('.item')
@@ -649,6 +711,18 @@
     })
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.backdrop.show').forEach(close) })
 
+    /** 这一条是怎么来的、后来每次怎么变的，每次都带上那句原话 */
+    function historyHtml(it) {
+      const hist = it.history?.length ? it.history : [{ at: it.createdAt, op: 'create', via: it.original ? 'voice' : 'manual', text: it.original }]
+      return `<ol class="hist">${hist.map((h) => {
+        const what = h.op === 'create' ? '新建' : h.op === 'restore' ? '撤销删除，恢复了'
+          : Object.entries(h.changes || {}).map(([k, [a, b]]) => fmtChange(k, a, b)).join('；') || '修改'
+        const said = h.text ? (h.via === 'undo' || h.via === 'assistant' ? h.text : `「${h.text.length > 120 ? h.text.slice(0, 120) + '…' : h.text}」`) : ''
+        return `<li><div class="hist-meta">${esc(fmtAt(h.at))} · ${esc(MODE[h.via] || '手动')}</div>
+          <div class="hist-what">${esc(what)}</div>${said ? `<div class="hist-said">${esc(said)}</div>` : ''}</li>`
+      }).join('')}</ol>`
+    }
+
     let detailId = null
     function openDetail(id) {
       const it = items.find((i) => i.id === id); if (!it) return
@@ -658,7 +732,8 @@
       $('#detailMeta').textContent = `${dayLabel(it.date)} · ${time} · ${TYPES[typeOf(it)]}${it.done ? '（已完成）' : ''}`
       $('#detailBlocks').innerHTML =
         (it.note ? `<div class="detail-block"><h4>备注</h4><p>${esc(it.note)}</p></div>` : '') +
-        (it.original ? `<div class="detail-block"><h4>原话</h4><p>${esc(it.original)}</p></div>` : '')
+        `<div class="detail-block"><h4>变更记录</h4>${historyHtml(it)}</div>` +
+        (it.original && it.original.length > 300 ? `<div class="detail-block"><details class="full"><summary>完整原话</summary><p>${esc(it.original)}</p></details></div>` : '')
       $('#detailToggle').style.display = it.kind === 'plan' || it.kind === 'wait' ? '' : 'none'
       $('#detailToggle').textContent = it.done ? '标为未完成' : '完成'
       open('#detailSheet')
@@ -666,7 +741,7 @@
     $('#detailToggle').onclick = () => {
       const it = items.find((i) => i.id === detailId); if (!it) return
       close($('#detailSheet'))
-      mutate(() => { it.done = !it.done }, () => api(`/api/items/${it.id}`, { done: it.done }, 'PATCH'))
+      mutate(() => { it.done = !it.done }, async () => Object.assign(it, (await api(`/api/items/${it.id}`, { done: it.done, via: { mode: 'manual' } }, 'PATCH')).item))
     }
     $('#detailDelete').onclick = () => {
       const idx = items.findIndex((i) => i.id === detailId); if (idx < 0) return
@@ -704,7 +779,7 @@
         } catch (e) { console.warn(e) }
       }
       // 本地规则只会新增，而且常常不准：一律让你确认
-      return { actions: [{ op: 'create', item: localParse(text) }], reply: '', sure: false, question: '', parseId: null }
+      return { actions: [{ op: 'create', item: localParse(text) }], reply: '', sure: false, question: '', parseId: null, local: true }
     }
 
     function cnNum(v) {
@@ -763,13 +838,14 @@
     // 比较操作列表用：键排好序再序列化
     const canon = (v) => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x)
 
-    /** 返回动过的条目 id 和撤销函数。新增带 newId 时重试不会重复保存（服务端跳过已有 id） */
-    async function applyActions(acts, original) {
+    /** 返回动过的条目 id 和撤销函数。新增带 newId 时重试不会重复保存（服务端跳过已有 id）。
+     *  via：这次改动从哪来（语音 / 打字 / 导入聊天 / 手动 / 助手），服务端记进每条的变更记录 */
+    async function applyActions(acts, original, via) {
       const now = Date.now(), created = [], before = new Map()
       const fresh = acts.filter((a) => a.op === 'create')
         .map((a, n) => ({ id: a.newId || makeId(), ...a.item, original, done: false, createdAt: now + n }))
       if (fresh.length) {
-        const saved = (await api('/api/items', { items: fresh })).items
+        const saved = (await api('/api/items', { items: fresh, via })).items
         items.push(...saved); created.push(...saved.map((i) => i.id))
       }
       for (const a of acts) {
@@ -780,10 +856,11 @@
           await api(`/api/items/${it.id}`, null, 'DELETE').catch((e) => { if (e.status !== 404) throw e })
           items = items.filter((i) => i.id !== it.id)
         } else {
-          Object.assign(it, (await api(`/api/items/${it.id}`, a.op === 'complete' ? { done: a.done } : a.patch, 'PATCH')).item)
+          Object.assign(it, (await api(`/api/items/${it.id}`, { ...(a.op === 'complete' ? { done: a.done } : a.patch), via }, 'PATCH')).item)
         }
       }
       cache()
+      const undoVia = { mode: 'undo', text: via?.text ? `撤销：${via.text}` : '撤销' }
       return {
         touched: [...created, ...[...before.keys()].filter((id) => items.some((i) => i.id === id))],
         async undo() {
@@ -791,27 +868,110 @@
           items = items.filter((i) => !created.includes(i.id))
           for (const [id, old] of before) {
             const cur = items.find((i) => i.id === id)
-            if (cur) Object.assign(cur, (await api(`/api/items/${id}`, old, 'PATCH')).item)
-            else items.push(...(await api('/api/items', { items: [old] })).items)
+            const { history, ...fields } = old
+            if (cur) Object.assign(cur, (await api(`/api/items/${id}`, { ...fields, via: undoVia }, 'PATCH')).item)
+            else items.push(...(await api('/api/items', { items: [old], via: undoVia })).items)
           }
           cache()
         },
       }
     }
 
+    // ---------- 把操作和改动说成人话（处理过程、变更记录共用）----------
+    const MODE = { voice: '语音', text: '打字', chat: '导入聊天', manual: '手动', assistant: '助手', undo: '撤销' }
+    const FIELD = { kind: '类型', status: '类型', title: '标题', date: '日期', time: '时间', endTime: '结束', note: '备注', done: '完成' }
+    const fmtAt = (ts) => { const d = new Date(ts); return `${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}` }
+    function fmtChange(k, a, b) {
+      if (k === 'done') return b ? '打勾' : '取消打勾'
+      if (k === 'note') return '改了备注'
+      const v = (x) => k === 'date' ? shortDate(x) : k === 'time' || k === 'endTime' ? x || '全天' : k === 'kind' ? KIND[x] : k === 'status' ? (x === 'tentative' ? '待定' : '确定') : `「${x}」`
+      return `${FIELD[k]} ${v(a)} → ${v(b)}`
+    }
+    const whenOf = (i) => `${shortDate(i.date)} ${i.time || '全天'}`
+    /** 一个操作说成一句话；past 为 true 时用"已…"。要在执行之前调用（修改要拿到原来的值） */
+    function describeAct(a, past = false) {
+      if (a.op === 'create') return `${past ? '已新建' : '新建'}「${a.item.title}」${whenOf(a.item)} · ${TYPES[typeOf(a.item)]}`
+      const it = items.find((i) => i.id === a.id)
+      const name = it ? `「${it.title}」` : '（已经不在了）'
+      if (a.op === 'delete') return `${past ? '已删除' : '删除'}${name}`
+      if (a.op === 'complete') return `${past ? '已' : ''}${a.done === false ? '取消打勾' : '打勾'}${name}`
+      const diff = it ? Object.entries(a.patch).map(([k, v]) => fmtChange(k, it[k] ?? null, v)).join('，') : ''
+      return `${past ? '已修改' : '修改'}${name}${diff ? '：' + diff : ''}`
+    }
+    const intentOf = (acts, mode) => mode === 'chat' ? '导入聊天' : !acts.length ? '提问 / 没听懂'
+      : [...new Set(acts.map((a) => ({ create: '新增', update: '修改', complete: '打勾', delete: '删除' })[a.op]))].join(' + ')
+
     const summary = (acts) => acts.length > 1 ? `已完成 ${acts.length} 项`
       : { create: '已保存', update: '已修改', delete: '已删除', complete: acts[0].done === false ? '已取消打勾' : '已打勾' }[acts[0].op]
 
     /** 结果报给服务端：自动执行 / 确认 / 改过 / 取消 / 撤销，eval.mjs 拿来做评测集 */
     function feedback(parseId, outcome, final) {
-      if (parseId) api(`/api/parse/${parseId}/feedback`, { outcome, final: final.map(({ newId, ...a }) => a) }).catch(() => {})
+      if (parseId) api(`/api/parse/${parseId}/feedback`, { outcome, final: final.map(({ newId, why, ...a }) => a) }).catch(() => {})
     }
 
-    /** 执行 + 跳到相关的那天 + 带"撤销"的提示。失败返回 false，以服务器为准重新拉取 */
-    async function run(acts, { original = '', message, parseId = null, outcome = 'auto' } = {}) {
+    // ---------- 处理过程：每说一句话，一步步显示听到什么、理解成什么、对照了哪条、有没有冲突、结果 ----------
+    let turn = null
+    let viaOverride = null // 助手卡片里点的按钮：run() 开头同步读取，记成"助手"
+    function startTurn(mode) {
+      turn = { id: makeId(), at: Date.now(), mode, text: '', intent: '', understood: '', steps: [], result: '', outcome: '', foot: [] }
+      renderTurn()
+      return turn
+    }
+    /** 加一步；最后一步同名且还在进行（run / wait）就更新它 */
+    function step(t, label, detail = '', state = 'done') {
+      const last = t.steps[t.steps.length - 1]
+      if (last && last.label === label && (last.state === 'run' || last.state === 'wait')) {
+        Object.assign(last, { detail, state, ms: last.state === 'run' && state !== 'run' ? Date.now() - last.t0 : last.ms })
+      } else t.steps.push({ label, detail, state, t0: Date.now(), ms: null })
+      if (t === turn) renderTurn()
+    }
+    const stepsHtml = (steps) => steps.map((st) => `
+      <li class="st ${esc(st.state)}"><i></i><div>
+        <b>${esc(st.label)}</b>${st.ms != null && st.ms >= 100 ? `<small>${(st.ms / 1000).toFixed(1)} 秒</small>` : ''}
+        ${st.detail ? `<p>${esc(st.detail)}</p>` : ''}
+      </div></li>`).join('')
+
+    function renderTurn() {
+      const el = $('#turn')
+      el.hidden = !turn
+      document.body.classList.toggle('has-turn', !!turn)
+      if (!turn) return
+      // 每一步都展开给你看；处理完可以点"收起"只留结果
+      const collapsed = !!turn.collapsed
+      el.classList.toggle('collapsed', collapsed)
+      $('#turnMode').textContent = `${MODE[turn.mode]}${turn.intent ? ' · ' + turn.intent : ''}`
+      $('#turnToggle').hidden = !turn.outcome
+      $('#turnToggle').textContent = collapsed ? `过程（${turn.steps.length} 步）▾` : '收起 ▴'
+      $('#turnResult').textContent = turn.result || turn.steps[turn.steps.length - 1]?.detail || ''
+      $('#turnSteps').innerHTML = stepsHtml(turn.steps)
+      $('#turnFoot').innerHTML = turn.foot.map((b, i) => `<button data-foot="${i}">${esc(b.label)}</button>`).join('')
+      $('#turnSteps').scrollTop = 1e6
+    }
+    $('#turnFoot').onclick = (e) => { const b = e.target.closest('[data-foot]'); if (b) turn?.foot[b.dataset.foot]?.run() }
+    $('#turnClose').onclick = () => { turn = null; renderTurn() }
+    $('#turnToggle').onclick = () => { turn.collapsed = !turn.collapsed; renderTurn() }
+
+    /** 处理完（或撤销、取消后）存到服务器的对话记录里 */
+    function saveTurn(t) {
+      const { foot, parseId, ...rest } = t
+      api('/api/turns', { ...rest, steps: t.steps.map(({ t0, ...st }) => st) }).catch(() => {})
+    }
+    function endTurn(t, outcome, result = '', foot = []) {
+      Object.assign(t, { outcome, result, foot })
+      if (t === turn) renderTurn()
+      saveTurn(t)
+    }
+
+    /** 执行 + 跳到相关的那天。有 turn 时结果写进处理过程，否则弹带"撤销"的提示。失败返回 false，以服务器为准重新拉取 */
+    async function run(acts, { original = '', message, parseId = null, outcome = 'auto', turn: t = null, via } = {}) {
+      via = via ?? viaOverride ?? { mode: 'manual' }
+      const lines = acts.map((a) => describeAct(a, true)) // 先说成话：修改要拿执行前的值
+      if (t) step(t, '执行', '', 'run')
       let done
-      try { done = await applyActions(acts, original) } catch (e) {
-        toast(e.message || '保存失败，检查一下网络'); sync(); return false
+      try { done = await applyActions(acts, original, via) } catch (e) {
+        const msg = e.message || '保存失败，检查一下网络'
+        if (t) step(t, '执行', msg, 'warn'); else toast(msg)
+        sync(); return false
       }
       if (original) lastTurn = { text: original, ids: done.touched, at: Date.now() }
       const was = { selected, month, view }
@@ -819,48 +979,65 @@
       if (focus) { selected = focus; view = 'day'; const d = fromKey(focus); month = new Date(d.getFullYear(), d.getMonth(), 1) }
       render()
       feedback(parseId, outcome, acts)
-      toast(message || summary(acts), {
-        label: '撤销',
-        run: async () => {
-          try { await done.undo() } catch (e) { toast(e.message || '撤销失败'); return sync() }
-          lastTurn = null; ({ selected, month, view } = was); render(); toast('已撤销')
-          feedback(parseId, 'undone', [])
-        },
-      })
+      const undo = async () => {
+        try { await done.undo() } catch (e) { toast(e.message || '撤销失败'); return sync() }
+        lastTurn = null; ({ selected, month, view } = was); render()
+        feedback(parseId, 'undone', [])
+        if (t) { step(t, '撤销', '已恢复原样'); endTurn(t, 'undone', '已撤销') } else toast('已撤销')
+      }
+      if (t) {
+        step(t, '执行', lines.join('\n'))
+        endTurn(t, outcome, message || summary(acts), [{ label: '撤销', run: undo }])
+      } else toast(message || summary(acts), { label: '撤销', run: undo })
       return true
     }
 
-    // ---------- 说完一句：有把握就直接做（可撤销），没把握 / 要删除才弹确认，只是提问就回答 ----------
-    async function handleText(text, inputMode) {
+    // ---------- 说完一句：有把握就直接做（可撤销），没把握 / 要删除 / 冲突 / 导入聊天才弹确认，只是提问就回答 ----------
+    async function handleText(text, inputMode, t = null) {
       text = text.trim(); if (!text) return
+      t = t || startTurn(inputMode)
+      t.text = text
+      if (inputMode !== 'voice') step(t, '收到', inputMode === 'chat' ? `一段聊天，${text.length} 字` : `「${text}」`)
       setPhase('recognizing', '整理中…')
+      step(t, '理解意图', caps.ai ? '交给 AI…' : '', 'run')
       let r
       try { r = await parse(text, inputMode) } finally { setPhase('idle') }
+      t.parseId = r.parseId
       // 要改的条目刚好在别的设备上被删了：这些操作作废
       const acts = r.actions.filter((a) => a.op === 'create' || items.some((i) => i.id === a.id))
-      if (!acts.length) return r.actions.length ? toast('要改的那条已经不在了') : showAnswer(r, text)
-      const clash = toDrafts(acts).some((d, i, all) => draftClashes(all, i).length)
-      if (inputMode !== 'chat' && r.sure && !clash && acts.length === r.actions.length && !acts.some((a) => a.op === 'delete')) {
-        return run(acts, { original: text, message: r.reply, parseId: r.parseId })
-      }
-      showReview(acts, text, r)
-    }
+      t.intent = intentOf(r.actions, inputMode)
+      t.understood = r.understood || ''
+      step(t, '理解意图', r.local ? '没配 AI 或 AI 出错，改用本地规则（只能新增）' : `${t.intent}${r.understood ? '：' + r.understood : ''}`)
 
-    let answerCtx = null
-    function showAnswer(r, text) {
-      answerCtx = { text, parseId: r.parseId }
-      $('#answerSaid').textContent = `“${text}”`
-      $('#answerText').textContent = r.reply || '没听懂，换个说法试试？'
-      open('#answerSheet')
-    }
-    // 模型当成提问了，其实是要记一笔：交给本地规则，进确认卡片（会记成"改过"）
-    $('#answerAdd').onclick = () => {
-      close($('#answerSheet'))
-      showReview([{ op: 'create', item: localParse(answerCtx.text) }], answerCtx.text, { parseId: answerCtx.parseId }, [])
+      if (!acts.length) {
+        if (r.actions.length) { step(t, '对照日程', '要改的那条已经不在了', 'warn'); return endTurn(t, 'failed') }
+        const answer = r.reply || '没听懂，换个说法试试？'
+        step(t, '回答', answer)
+        // 模型当成提问了，其实是要记一笔：交给本地规则，进确认卡片（会记成"改过"）
+        return endTurn(t, 'answer', answer, [{ label: '记成一条', run: () => showReview([{ op: 'create', item: localParse(text) }], text, { parseId: r.parseId }, [], t) }])
+      }
+      step(t, acts.some((a) => a.op !== 'create') ? '对照日程' : '整理', acts.map((a) => describeAct(a) + (a.why ? `（${a.why}）` : '')).join('\n'))
+
+      const drafts = toDrafts(acts)
+      const clashText = drafts.map((d, i) => {
+        const c = draftClashes(drafts, i)
+        return c.length ? `「${d.item.title}」和「${c.map((o) => `${o.time} ${o.title}`).join('」「')}」时间冲突` : ''
+      }).filter(Boolean)
+      if (drafts.some((d) => d.item?.time)) step(t, '检查冲突', clashText.join('\n') || '没有冲突', clashText.length ? 'warn' : 'done')
+
+      const why = r.question ? `AI 拿不准：${r.question}`
+        : r.local ? '本地规则不太准，先让你看一眼'
+        : inputMode === 'chat' ? '导入的内容先让你勾选'
+        : acts.some((a) => a.op === 'delete') ? '要删除，先让你确认'
+        : clashText.length ? '时间冲突，先让你确认'
+        : !r.sure || acts.length !== r.actions.length ? 'AI 没把握，先让你确认' : ''
+      if (!why) return run(acts, { original: text, message: r.reply, parseId: r.parseId, turn: t, via: { mode: inputMode, text, turn: t.id } })
+      step(t, '等你确认', why, 'wait')
+      showReview(acts, text, r, acts, t)
     }
 
     // ---------- 确认卡片 ----------
-    let review = null // { drafts, text, msg, ask, parseId, modelActs, saved }
+    let review = null // { drafts, text, msg, ask, parseId, modelActs, saved, turn }
 
     const toDrafts = (acts) => acts.map((a) => {
       if (a.op === 'create') return { op: 'create', newId: makeId(), item: fieldsOf(a.item) }
@@ -882,9 +1059,10 @@
       return clashes({ ...d.item, id: d.id || d.newId }, draftPool(ds, i))
     }
 
-    function showReview(acts, text, r, modelActs = acts) {
+    function showReview(acts, text, r, modelActs = acts, t = null) {
+      if (t && t.steps[t.steps.length - 1]?.label !== '等你确认') step(t, '等你确认', '记成一条，先让你看一眼', 'wait')
       review = {
-        text, parseId: r.parseId ?? null, modelActs, saved: false,
+        text, parseId: r.parseId ?? null, modelActs: modelActs.map(({ why, ...a }) => a), saved: false, turn: t,
         msg: r.question || r.reply || '', ask: !!r.question,
         drafts: toDrafts(acts),
       }
@@ -906,7 +1084,8 @@
 
     function renderDrafts() {
       const ds = review.drafts
-      $('#draftBody').innerHTML = (review.msg ? `<p class="reply${review.ask ? ' ask' : ''}">${esc(review.msg)}</p>` : '') + ds.map((d, i) => {
+      const proc = review.turn ? `<details class="proc"><summary>处理过程</summary><ol class="steps">${stepsHtml(review.turn.steps)}</ol></details>` : ''
+      $('#draftBody').innerHTML = proc + (review.msg ? `<p class="reply${review.ask ? ' ask' : ''}">${esc(review.msg)}</p>` : '') + ds.map((d, i) => {
         const remove = `<button class="remove" data-remove="${i}" aria-label="去掉这条">×</button>`
         if (d.op === 'create' || d.op === 'update') return `
         <div class="draft" data-i="${i}">
@@ -1008,13 +1187,18 @@
       btn.disabled = true; btn.textContent = '保存中…'
       const stripped = final.map(({ newId, ...a }) => a)
       const outcome = canon(stripped) === canon(review.modelActs) ? 'confirmed' : 'edited'
-      const ok = await run(final, { original: review.text, message: review.ask ? '' : review.msg, parseId: review.parseId, outcome })
+      const t = review.turn
+      if (t) step(t, '等你确认', outcome === 'edited' ? '你改过后保存' : '你确认了')
+      const ok = await run(final, { original: review.text, message: review.ask ? '' : review.msg, parseId: review.parseId, outcome, turn: t, via: { mode: t?.mode ?? 'text', text: review.text, turn: t?.id } })
       if (!ok) { btn.disabled = false; btn.textContent = '重试'; return }
       review.saved = true
       close($('#draftSheet'))
     }
     $('#draftSheet').addEventListener('closed', () => {
-      if (review && !review.saved) feedback(review.parseId, 'cancelled', [])
+      if (review && !review.saved) {
+        feedback(review.parseId, 'cancelled', [])
+        if (review.turn) { step(review.turn, '等你确认', '你取消了，什么都没改', 'warn'); endTurn(review.turn, 'cancelled', '已取消') }
+      }
       review = null
     })
 
@@ -1103,7 +1287,10 @@
         if (no) { dismissNudge(list[no.dataset.no].key); renderAssist() }
         if (act) {
           const [i, j] = act.dataset.act.split('-').map(Number)
-          dismissNudge(list[i].key); list[i].acts[j].run(); renderAssist()
+          dismissNudge(list[i].key)
+          viaOverride = { mode: 'assistant', text: `助手：${list[i].text} → ${list[i].acts[j].label}` }
+          try { list[i].acts[j].run() } finally { viaOverride = null }
+          renderAssist()
         }
       }
     }
@@ -1117,6 +1304,25 @@
         $('#reviewBody').innerHTML = `<p class="answer">${esc(text)}</p>`
       } catch (e) {
         $('#reviewBody').innerHTML = `<p class="answer">${esc(e.message || '周回顾生成失败')}</p>`
+      }
+    }
+
+    // ---------- 对话记录：每句话的处理过程，存在服务器上 ----------
+    const OUTCOME = { auto: '已执行', confirmed: '确认后执行', edited: '改过后执行', cancelled: '取消了', undone: '已撤销', answer: '回答了', failed: '没办成' }
+    $('#historyBtn').onclick = async () => {
+      $('#historyBody').innerHTML = '<div class="spinner"></div>'
+      open('#historySheet')
+      try {
+        const { turns } = await api('/api/turns?limit=50', null, 'GET')
+        $('#historyBody').innerHTML = turns.length ? turns.map((t) => `
+          <div class="h-turn">
+            <div class="h-meta"><span>${esc(fmtAt(t.at))} · ${esc(MODE[t.mode] || '')}${t.intent ? ' · ' + esc(t.intent) : ''}</span><span>${esc(OUTCOME[t.outcome] || '')}</span></div>
+            <div class="h-said">「${esc(t.text.length > 80 ? t.text.slice(0, 80) + '…' : t.text)}」</div>
+            ${t.result ? `<div class="hist-said">${esc(t.result)}</div>` : ''}
+            <details><summary>处理过程（${t.steps.length} 步）</summary><ol class="steps">${stepsHtml(t.steps)}</ol></details>
+          </div>`).join('') : '<div class="empty">还没有对话<br>点一下麦克风说一句试试</div>'
+      } catch (e) {
+        $('#historyBody').innerHTML = `<div class="empty">${esc(e.message || '读取失败')}</div>`
       }
     }
 
@@ -1265,6 +1471,7 @@
     }
 
     async function start() {
+      turn = null; renderTurn() // 收起上一句的处理过程
       let aborted = false
       abortStart = () => { aborted = true }
       setPhase('starting', '准备中…稍等再开口')
@@ -1311,13 +1518,16 @@
         return
       }
       setPhase('recognizing', '识别中…')
+      const t = startTurn('voice')
+      step(t, '听', '识别语音…', 'run')
       try {
         const samples = await r.stop()
         const { text } = await api('/api/speech', { audio: toWavBase64(samples) })
-        if (text) await handleText(text, 'voice')
-        else toast('没听清，请再说一遍')
+        if (!text) return step(t, '听', '没听清，请再说一遍', 'warn')
+        step(t, '听', `「${text}」`)
+        await handleText(text, 'voice', t)
       } catch (e) {
-        toast(e.message || '语音识别失败')
+        step(t, '听', e.message || '语音识别失败', 'warn')
       } finally {
         setPhase('idle')
       }

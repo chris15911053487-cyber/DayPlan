@@ -27,44 +27,105 @@ class HttpError extends Error {
 const MAX_ITEMS = 10_000
 const dataFile = join(cfg.dataDir, 'items.json')
 let items = []
-let dirty = false
-let writing = null
+
+// 对话记录：每说一句话的处理过程（听到什么、理解成什么、找到哪条、结果），最近 300 句
+const MAX_TURNS = 300
+const turnsFile = join(cfg.dataDir, 'turns.json')
+let turns = []
 
 async function loadItems() {
   await mkdir(cfg.dataDir, { recursive: true })
-  if (!existsSync(dataFile)) return
-  const data = JSON.parse(await readFile(dataFile, 'utf8'))
-  items = Array.isArray(data.items) ? data.items : []
+  if (existsSync(dataFile)) {
+    const data = JSON.parse(await readFile(dataFile, 'utf8'))
+    items = Array.isArray(data.items) ? data.items : []
+  }
+  if (existsSync(turnsFile)) {
+    const data = JSON.parse(await readFile(turnsFile, 'utf8'))
+    turns = Array.isArray(data.turns) ? data.turns : []
+  }
 }
 
 /** 先写临时文件再改名，写到一半断电也不会留下坏文件；连续改动合并成一次写 */
-function saveItems() {
-  dirty = true
-  if (writing) return writing
-  writing = (async () => {
-    while (dirty) {
-      dirty = false
-      const tmp = dataFile + '.tmp'
-      await writeFile(tmp, JSON.stringify({ items }))
-      await rename(tmp, dataFile)
-    }
-  })().finally(() => { writing = null })
-  return writing
+function makeSaver(file, snapshot) {
+  let dirty = false, writing = null
+  return function save() {
+    dirty = true
+    if (writing) return writing
+    writing = (async () => {
+      while (dirty) {
+        dirty = false
+        const tmp = file + '.tmp'
+        await writeFile(tmp, JSON.stringify(snapshot()))
+        await rename(tmp, file)
+      }
+    })().finally(() => { writing = null })
+    return writing
+  }
 }
+const saveItems = makeSaver(dataFile, () => ({ items }))
+const saveTurns = makeSaver(turnsFile, () => ({ turns }))
 
 const ID_RE = /^[\w-]{8,64}$/
 
-/** 客户端传来的条目：只留认识的字段，格式不对就拒绝 */
-function cleanStored(raw, existing) {
+// ---- 变更记录：每条日程的每一次变动，什么时候、从哪来（语音 / 打字 / 导入聊天 / 手动 / 助手 / 撤销）、哪句原话、改了什么 ----
+const HISTORY_MAX = 50
+const TRACKED = ['kind', 'status', 'title', 'date', 'time', 'endTime', 'note', 'done']
+const VIA_MODES = ['voice', 'text', 'chat', 'manual', 'assistant', 'undo']
+
+function cleanVia(v) {
+  return {
+    via: VIA_MODES.includes(v?.mode) ? v.mode : 'manual',
+    text: String(v?.text ?? '').slice(0, 300),
+    ...(typeof v?.turn === 'string' && ID_RE.test(v.turn) ? { turn: v.turn } : {}),
+  }
+}
+
+/** 旧数据没有记录：用创建时间和原话补一条"新建" */
+const historyOf = (it) => Array.isArray(it.history) ? it.history
+  : [{ at: it.createdAt ?? Date.now(), op: 'create', via: it.original ? 'voice' : 'manual', text: String(it.original ?? '').slice(0, 300) }]
+
+/** 客户端传来的条目：只留认识的字段，格式不对就拒绝；via 说明这次改动从哪来，记进变更记录 */
+function cleanStored(raw, existing, via) {
   const base = cleanItem({ ...existing, ...raw }, existing?.date)
   if (!base || !DATE_RE.test(base.date)) throw new HttpError(400, '标题和日期不能空')
-  return {
+  const next = {
     id: existing?.id ?? raw.id,
     ...base,
     original: String(raw.original ?? existing?.original ?? '').slice(0, 2000),
     done: typeof raw.done === 'boolean' ? raw.done : !!existing?.done,
     createdAt: existing?.createdAt ?? (Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now()),
     updatedAt: Date.now(),
+  }
+  const at = Date.now(), from = cleanVia(via)
+  if (!existing) {
+    // 撤销删除时会把整条连同记录传回来
+    const kept = Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MAX).filter((h) => h && typeof h === 'object') : null
+    next.history = kept?.length ? [...kept, { at, op: 'restore', ...from }] : [{ at, op: 'create', ...from }]
+  } else {
+    const changes = Object.fromEntries(TRACKED.filter((k) => (existing[k] ?? null) !== (next[k] ?? null)).map((k) => [k, [existing[k] ?? null, next[k] ?? null]]))
+    const keys = Object.keys(changes)
+    next.history = historyOf(existing)
+    if (keys.length) next.history = [...next.history, { at, op: keys.length === 1 && keys[0] === 'done' ? 'complete' : 'update', changes, ...from }].slice(-HISTORY_MAX)
+  }
+  return next
+}
+
+/** 对话记录：客户端整理好的一句话的处理过程，只做大小限制 */
+function cleanTurn(t) {
+  if (!t || typeof t !== 'object' || !ID_RE.test(t.id)) throw new HttpError(400, '请求格式不对')
+  const str = (v, n) => String(v ?? '').slice(0, n)
+  return {
+    id: t.id,
+    at: Number.isFinite(t.at) ? t.at : Date.now(),
+    mode: VIA_MODES.includes(t.mode) ? t.mode : 'text',
+    text: str(t.text, 2000),
+    intent: str(t.intent, 40),
+    understood: str(t.understood, 300),
+    steps: (Array.isArray(t.steps) ? t.steps : []).slice(0, 20).map((st) => ({
+      label: str(st?.label, 20), detail: str(st?.detail, 400), state: str(st?.state, 10), ms: Number.isFinite(st?.ms) ? st.ms : null,
+    })),
+    result: str(t.result, 300),
+    outcome: str(t.outcome, 20),
   }
 }
 
@@ -228,6 +289,22 @@ async function handle(req, res) {
     return send(res, 200, { ok: true })
   }
 
+  if (url.pathname === '/api/turns') {
+    if (req.method === 'GET') {
+      const limit = Math.min(Number(url.searchParams.get('limit')) || 50, MAX_TURNS)
+      return send(res, 200, { turns: turns.slice(-limit).reverse() })
+    }
+    if (req.method === 'POST') {
+      // 同一句话先存一次，撤销后再存一次：按 id 覆盖
+      const turn = cleanTurn(await readJson(req, 32 * 1024))
+      const idx = turns.findIndex((t) => t.id === turn.id)
+      if (idx >= 0) turns[idx] = turn
+      else turns = [...turns, turn].slice(-MAX_TURNS)
+      await saveTurns()
+      return send(res, 200, { ok: true })
+    }
+  }
+
   if (url.pathname === '/api/review' && req.method === 'POST') {
     if (!aiEnabled) throw new HttpError(503, 'AI 未配置')
     const body = await readJson(req, 4 * 1024)
@@ -261,7 +338,7 @@ async function handle(req, res) {
       // 同一个 id 再传一次（重试、旧数据迁移）就跳过，不重复保存
       const added = incoming
         .filter((raw) => raw && ID_RE.test(raw.id) && !known.has(raw.id))
-        .map((raw) => cleanStored(raw))
+        .map((raw) => cleanStored(raw, null, body.via ?? { mode: raw.original ? 'text' : 'manual', text: raw.original }))
       items.push(...added)
       await saveItems()
       return send(res, 200, { items: added })
@@ -277,7 +354,8 @@ async function handle(req, res) {
       return send(res, 200, { ok: true })
     }
     const body = await readJson(req, 64 * 1024)
-    items[idx] = cleanStored(body, items[idx])
+    const { via, ...patch } = body
+    items[idx] = cleanStored(patch, items[idx], via)
     await saveItems()
     return send(res, 200, { item: items[idx] })
   }

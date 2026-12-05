@@ -43,9 +43,9 @@ export function cleanItem(raw, today) {
 export const SYSTEM_PROMPT = `你是极简日历 DayPlan 的助手。用户说一句话，你把它变成对日历的操作，或者回答关于日历的问题。只输出一个 json 对象。
 
 ## 输出格式（json）
-{"actions":[操作…],"reply":"一句简短中文","sure":true,"question":""}
+{"understood":"一句话复述你理解的用户想做什么","actions":[操作…],"reply":"一句简短中文","sure":true,"question":""}
 
-操作是下面四种之一：
+操作是下面四种之一，每个操作都可以加一个 "why"：一句话说依据（"你说的'明天的会'就是 #3"），改、打勾、删除必须写：
 - 新增：{"op":"create","item":{"kind":"plan|wait|done|idea","status":"confirmed|tentative","title":"标题","date":"YYYY-MM-DD","time":"HH:mm 或 null","endTime":"HH:mm 或 null","note":"补充信息或空字符串"}}
 - 修改：{"op":"update","ref":编号,"patch":{只写要改的字段，字段名同 item}}
 - 打勾：{"op":"complete","ref":编号,"done":true}（取消打勾 done 填 false；只有计划和等待能打勾）
@@ -91,6 +91,7 @@ status（只对 plan 有意义，其余一律 confirmed）：
 - title 简短，去掉已经单独填了的日期和时间："明天下午三点和老王在国贸开会" → "和老王在国贸开会"。
 - 一句话里有几件事就输出几个操作。
 - 语音输入可能有同音错字。人名、地名、事情优先对照【现有条目】里出现过的写法纠正（列表里有"老王"，听成"老汪"就写"老王"）。不要编造用户没说的信息。
+- understood 用"你想……"开头，写清楚要做什么，比如"你想把明天 15:00 和老王开会改到 16:00"。
 - reply 一句话，比如"好的：明天 15:00 和老王开会；周五前交季度报告。"。完全听不懂时 actions 为空数组，reply 说明没听懂。`
 
 const MAX_IN_RANGE = 100 // 日期对照范围内的条目，离今天近的优先
@@ -161,6 +162,11 @@ const PATCH_KEYS = ['kind', 'status', 'title', 'date', 'time', 'endTime', 'note'
 /** 模型给的操作：编号换成真实 id，编号不在列表里的直接丢掉；修改只留真正变了的字段 */
 function cleanAction(raw, ctx, today) {
   if (!raw || typeof raw !== 'object') return null
+  const a = cleanActionCore(raw, ctx, today)
+  return a && (typeof raw.why === 'string' && raw.why.trim() ? { ...a, why: raw.why.trim().slice(0, 120) } : a)
+}
+
+function cleanActionCore(raw, ctx, today) {
   if (raw.op === 'create') {
     const item = cleanItem(raw.item, today)
     return item && { op: 'create', item }
@@ -211,6 +217,7 @@ export async function aiParse(ai, input) {
   const dropped = actions.length < raw.length
   return {
     actions,
+    understood: str(data.understood).slice(0, 200),
     reply: dropped && !actions.length ? '没找到你说的那条，换个说法试试？' : str(data.reply).slice(0, 600),
     // 模型没明说有把握就当没把握；删除一律要确认
     sure: data.sure === true && !dropped && !actions.some((a) => a.op === 'delete'),
