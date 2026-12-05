@@ -25,6 +25,8 @@
       --green-soft: #e8f6f0;
       --violet: #9168c4;
       --violet-soft: #f3eefa;
+      --amber: #b7791f;
+      --amber-soft: #fbf1df;
       --red: #e5566a;
       --overlay: rgba(28, 35, 51, .32);
       --inverse: rgba(31, 38, 52, .9);
@@ -52,6 +54,8 @@
         --green-soft: #1d3a30;
         --violet: #b393e0;
         --violet-soft: #33284a;
+        --amber: #e0a84e;
+        --amber-soft: #3a2f1c;
         --red: #f0717f;
         --overlay: rgba(0, 0, 0, .55);
         --inverse: rgba(240, 242, 247, .94);
@@ -67,6 +71,7 @@
       --bg: #14161c; --surface: #1d2028; --surface-2: #262a34; --ink: #e9ecf3; --ink-2: #b9bfcc;
       --muted: #8a91a0; --faint: #4a505d; --line: #2a2e38; --blue: #6b93f7; --blue-soft: #243152;
       --on-blue: #ffffff; --green: #4cc196; --green-soft: #1d3a30; --violet: #b393e0; --violet-soft: #33284a;
+      --amber: #e0a84e; --amber-soft: #3a2f1c;
       --red: #f0717f; --overlay: rgba(0, 0, 0, .55); --inverse: rgba(240, 242, 247, .94); --on-inverse: #1d2028;
       --shadow: 0 12px 36px rgba(0, 0, 0, .35); --shadow-blue: 0 14px 32px rgba(40, 80, 200, .4);
       --mic-bg: #f0f2f7; --mic-fg: #14161c; --mic-halo: rgba(240, 242, 247, .14);
@@ -126,10 +131,28 @@
     .day.other .dot { opacity: .45; }
     .day.selected .dot { background: var(--on-blue); }
 
+    /* 助手：网页里的提醒 */
+    .assist { margin-top: 14px; background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); padding: 4px 14px; }
+    .assist[hidden] { display: none; }
+    .assist-row { padding: 11px 0; }
+    .assist-row + .assist-row { border-top: 1px solid var(--line); }
+    .assist-text { display: flex; gap: 8px; font-size: 13.5px; line-height: 1.55; color: var(--ink); }
+    .assist-text i { flex: none; width: 6px; height: 6px; margin-top: 8px; border-radius: 50%; background: var(--blue); }
+    .assist-text i.warn { background: var(--red); }
+    .assist-text i.wait { background: var(--amber); }
+    .assist-acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+    .assist-acts button { height: 30px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--blue); background: var(--blue-soft); }
+    .assist-acts .no { color: var(--muted); background: none; }
+
     /* 当日列表 */
     .day-head { display: flex; align-items: baseline; justify-content: space-between; margin: 24px 4px 10px; }
     .day-head h2 { margin: 0; font-size: 17px; }
-    .day-head span { color: var(--muted); font-size: 12px; }
+    .day-head h2 small { margin-left: 8px; color: var(--muted); font-size: 12px; font-weight: 400; }
+    .seg { display: flex; padding: 3px; border-radius: 11px; background: var(--surface); }
+    .seg button { height: 28px; padding: 0 11px; border-radius: 8px; font-size: 12.5px; color: var(--muted); }
+    .seg button.on { color: var(--ink); background: var(--surface-2); font-weight: 600; }
+    .agenda-day { margin: 14px 4px 2px; color: var(--muted); font-size: 12px; font-weight: 600; }
+    .agenda-day:first-child { margin-top: 0; }
     .list { display: flex; flex-direction: column; gap: 8px; }
     .item {
       width: 100%; text-align: left;
@@ -145,6 +168,9 @@
     .tag { flex: none; font-size: 10px; font-weight: 600; padding: 3px 7px; border-radius: 7px; }
     .tag.done { color: var(--green); background: var(--green-soft); }
     .tag.idea { color: var(--violet); background: var(--violet-soft); }
+    .tag.wait { color: var(--amber); background: var(--amber-soft); }
+    .tag.tentative { color: var(--muted); background: var(--surface-2); }
+    .tag.clash { color: var(--red); background: var(--surface-2); }
     .check {
       flex: none; width: 22px; height: 22px; border-radius: 50%;
       border: 1.8px solid var(--faint); display: grid; place-items: center; color: transparent;
@@ -169,9 +195,11 @@
       transition: opacity .2s;
     }
     .side-btn svg { width: 22px; height: 22px; }
+    .side-slot { position: relative; width: 52px; height: 52px; }
+    .side-slot > .side-btn { position: absolute; inset: 0; }
     .cancel-btn { visibility: hidden; opacity: 0; }
     .dock.recording .cancel-btn { visibility: visible; opacity: 1; }
-    .dock.recording .type-btn, .dock.busy .type-btn { visibility: hidden; opacity: 0; }
+    .dock.recording .type-btn, .dock.busy .type-btn, .dock.recording .import-btn, .dock.busy .import-btn { visibility: hidden; opacity: 0; }
     .mic-wrap { position: relative; display: grid; place-items: center; width: 150px; height: 112px; }
     .halo {
       position: absolute; width: 88px; height: 88px; border-radius: 50%;
@@ -219,6 +247,8 @@
     .close { width: 30px; height: 30px; border-radius: 10px; background: var(--surface-2); color: var(--muted); font-size: 18px; }
     .said { color: var(--muted); font-size: 13px; line-height: 1.6; margin: -4px 0 14px; }
     .reply { font-size: 14px; color: var(--ink-2); line-height: 1.6; margin: 0 0 12px; }
+    .reply.ask { color: var(--ink); background: var(--blue-soft); border-radius: 12px; padding: 10px 12px; }
+    .answer { font-size: 15px; line-height: 1.75; color: var(--ink); white-space: pre-wrap; margin: 0 0 4px; }
 
     textarea.input {
       width: 100%; min-height: 96px; resize: none;
@@ -226,6 +256,8 @@
       background: var(--surface-2); line-height: 1.6; font-size: 15px;
     }
     textarea.input::placeholder { color: var(--muted); }
+    textarea.input.tall { min-height: 240px; font-size: 14px; }
+    .sheet-tip { color: var(--muted); font-size: 12px; line-height: 1.6; margin: -6px 0 12px; }
 
     .draft { background: var(--surface-2); border-radius: 16px; padding: 10px 12px; margin-bottom: 8px; }
     .draft-row { display: flex; align-items: center; gap: 8px; }
@@ -239,6 +271,15 @@
     .draft .time { flex: 1; }
     .draft select { flex: .9; }
     .draft .remove { width: 28px; height: 28px; flex: none; color: var(--muted); font-size: 18px; }
+    .draft .op { flex: none; font-size: 11px; font-weight: 600; color: var(--blue); background: var(--surface); border-radius: 7px; padding: 3px 7px; }
+    .draft.op-delete .op { color: var(--red); }
+    .draft .target { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .draft .target small { margin-left: 8px; color: var(--muted); font-size: 12px; font-weight: 400; }
+    .draft.op-delete .target { color: var(--muted); text-decoration: line-through; }
+    .draft .change { margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .draft .clash-line { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--red); font-size: 12px; line-height: 1.5; }
+    .draft .clash-line span { flex: 1; }
+    .draft .clash-line button { flex: none; height: 26px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--blue); background: var(--surface); }
 
     .actions { display: flex; gap: 10px; margin-top: 14px; }
     .btn { flex: 1; height: 46px; border-radius: 14px; font-size: 15px; font-weight: 600; }
@@ -256,13 +297,16 @@
     @keyframes spin { to { transform: rotate(360deg); } }
 
     .toast {
-      position: fixed; left: 50%; bottom: calc(130px + env(safe-area-inset-bottom)); z-index: 50;
+      position: fixed; left: 50%; bottom: calc(176px + env(safe-area-inset-bottom)); z-index: 50;
       transform: translate(-50%, 10px); opacity: 0; pointer-events: none;
-      max-width: calc(100% - 32px); padding: 10px 15px; border-radius: 12px;
+      display: flex; align-items: center; gap: 14px; width: max-content;
+      max-width: calc(100% - 32px); padding: 10px 15px; border-radius: 12px; line-height: 1.5;
       color: var(--on-inverse); background: var(--inverse); font-size: 13px;
       transition: .22s;
     }
     .toast.show { transform: translate(-50%, 0); opacity: 1; }
+    .toast.show.has-act { pointer-events: auto; }
+    .toast-act { flex: none; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 
     @media (min-width: 600px) {
       .app { padding-top: 40px; }
@@ -288,9 +332,14 @@
       <div class="days num" id="days"></div>
     </section>
 
+    <section class="assist" id="assist" hidden aria-label="助手提醒"></section>
+
     <div class="day-head">
-      <h2 id="dayTitle"></h2>
-      <span id="dayCount"></span>
+      <h2><span id="dayTitle"></span><small id="dayCount"></small></h2>
+      <div class="seg" role="tablist">
+        <button data-view="agenda" role="tab">接下来</button>
+        <button data-view="day" role="tab">当天</button>
+      </div>
     </div>
     <div class="list" id="list"></div>
   </main>
@@ -313,9 +362,17 @@
           <span class="wave" id="wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></span>
         </button>
       </div>
-      <button class="side-btn cancel-btn" id="cancelBtn" aria-label="取消录音">
-        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-      </button>
+      <div class="side-slot">
+        <button class="side-btn import-btn" id="importBtn" aria-label="导入聊天记录">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2H11l-4.5 3.5V16h0a2 2 0 0 1-2-2z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M8.5 9h7M8.5 12h4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button class="side-btn cancel-btn" id="cancelBtn" aria-label="取消录音">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
     </div>
     <div class="dock-hint num" id="dockHint">点击说话</div>
   </div>
@@ -329,7 +386,39 @@
     </div>
   </div>
 
-  <!-- 确认解析结果 -->
+  <!-- 导入聊天记录 -->
+  <div class="backdrop" id="importSheet">
+    <div class="sheet">
+      <div class="sheet-head"><h3>导入聊天</h3><button class="close" data-close aria-label="关闭">×</button></div>
+      <p class="sheet-tip">把和别人的聊天复制粘贴进来，AI 提炼出待办、约定、等别人回复的事和聊天要点，你勾选后再保存。</p>
+      <textarea class="input tall" id="importInput" placeholder="老王：明天下午三点在国贸碰一下方案？&#10;我：行，我把新版方案带过去&#10;老王：报价我周一发你"></textarea>
+      <div class="actions"><button class="btn primary" id="importSubmit" disabled>提炼</button></div>
+    </div>
+  </div>
+
+  <!-- 回答（问问题、没听懂时） -->
+  <div class="backdrop" id="answerSheet">
+    <div class="sheet">
+      <div class="sheet-head"><h3>回答</h3><button class="close" data-close aria-label="关闭">×</button></div>
+      <div class="said" id="answerSaid"></div>
+      <p class="answer" id="answerText"></p>
+      <div class="actions">
+        <button class="btn ghost" id="answerAdd">记成一条</button>
+        <button class="btn primary" data-close>好的</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 周回顾 -->
+  <div class="backdrop" id="reviewSheet">
+    <div class="sheet">
+      <div class="sheet-head"><h3>周回顾</h3><button class="close" data-close aria-label="关闭">×</button></div>
+      <div class="said num" id="reviewRange"></div>
+      <div id="reviewBody"></div>
+    </div>
+  </div>
+
+  <!-- 确认（没把握、要删除、或本地规则解析时才弹） -->
   <div class="backdrop" id="draftSheet">
     <div class="sheet">
       <div class="sheet-head"><h3>确认一下</h3><button class="close" data-close aria-label="关闭">×</button></div>
@@ -361,7 +450,11 @@
   (() => {
     const $ = (s) => document.querySelector(s)
     const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-    const KIND = { plan: '计划', done: '已完成', idea: '想法' }
+    const KIND = { plan: '计划', wait: '等待', done: '已完成', idea: '想法' }
+    // 确认卡片里的类型下拉：计划分确定 / 待定
+    const TYPES = { plan: '计划', tentative: '待定', wait: '等待', done: '已完成', idea: '想法' }
+    const typeOf = (i) => i.kind === 'plan' && i.status === 'tentative' ? 'tentative' : i.kind
+    const byTime = (a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99') || a.createdAt - b.createdAt
     const pad = (n) => String(n).padStart(2, '0')
     const keyOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
     const fromKey = (k) => new Date(k + 'T00:00:00')
@@ -371,12 +464,15 @@
     const makeId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2))
     const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 
-    function toast(msg) {
+    /** action：{ label, run }，比如"撤销"；带按钮的多停一会儿 */
+    function toast(msg, action) {
       const el = $('#toast')
-      el.textContent = msg
+      el.innerHTML = `<span>${esc(msg)}</span>` + (action ? `<button class="toast-act">${esc(action.label)}</button>` : '')
+      el.classList.toggle('has-act', !!action)
+      if (action) el.querySelector('button').onclick = () => { el.classList.remove('show'); action.run() }
       el.classList.add('show')
       clearTimeout(toast.t)
-      toast.t = setTimeout(() => el.classList.remove('show'), 2400)
+      toast.t = setTimeout(() => el.classList.remove('show'), action ? 6000 : 2400)
     }
 
     // ---------- 数据：以服务器为准，本地只做缓存（打开时先显示上次的内容）----------
@@ -438,6 +534,7 @@
       }
       $('#days').innerHTML = html
       $('#todayBtn').style.visibility = selected === today && y === new Date().getFullYear() && m === new Date().getMonth() ? 'hidden' : 'visible'
+      renderAssist()
       renderList()
     }
 
@@ -447,34 +544,68 @@
       return `${d.getMonth() + 1}月${d.getDate()}日 ${WEEK[d.getDay()]}${rel}`
     }
 
-    function renderList() {
-      $('#dayTitle').textContent = dayLabel(selected)
-      const list = items
-        .filter((i) => i.date === selected)
-        .sort((a, b) => (a.time || '99') .localeCompare(b.time || '99') || a.createdAt - b.createdAt)
-      $('#dayCount').textContent = list.length ? `${list.length} 项` : ''
-      if (!list.length) {
-        $('#list').innerHTML = `<div class="empty">这一天还空着<br>点一下下面的麦克风，说一句就行</div>`
-        return
-      }
-      $('#list').innerHTML = list.map((i) => {
-        const done = i.kind === 'done' || i.done
-        const time = i.time ? `<b>${esc(i.time)}</b>${i.endTime ? esc(i.endTime) : ''}` : '全天'
-        const lead = i.kind === 'plan'
-          ? `<span class="check" data-check="${i.id}" role="checkbox" aria-checked="${!!i.done}" aria-label="标记完成"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`
-          : ''
-        const tag = i.kind !== 'plan' ? `<span class="tag ${i.kind}">${KIND[i.kind]}</span>` : ''
-        return `<button class="item${done && i.kind === 'plan' ? ' is-done' : ''}" data-id="${i.id}">
+    // ---------- 冲突：同一天时间段重叠的未完成计划，没写结束时间按 1 小时算 ----------
+    const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
+    const spanOf = (i) => { if (!i.time) return null; const s = toMin(i.time), e = i.endTime ? toMin(i.endTime) : s + 60; return [s, Math.max(e, s + 1)] }
+    const blocking = (i) => i.kind === 'plan' && !i.done
+    function clashes(it, pool = items) {
+      const a = spanOf(it)
+      if (!a || !blocking(it)) return []
+      return pool.filter((o) => o !== it && (!it.id || o.id !== it.id) && o.date === it.date && blocking(o) && spanOf(o)
+        && a[0] < spanOf(o)[1] && spanOf(o)[0] < a[1])
+    }
+    const hhmm = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`
+
+    function rowHtml(i, withDate = false) {
+      const done = i.kind === 'done' || i.done
+      const time = i.time ? `<b>${esc(i.time)}</b>${i.endTime ? esc(i.endTime) : ''}` : '全天'
+      const lead = i.kind === 'plan' || i.kind === 'wait'
+        ? `<span class="check" data-check="${i.id}" role="checkbox" aria-checked="${!!i.done}" aria-label="标记完成"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`
+        : ''
+      const type = typeOf(i)
+      const tag = (clashes(i).length ? '<span class="tag clash">冲突</span>' : '') + (type !== 'plan' ? `<span class="tag ${type}">${TYPES[type]}</span>` : '')
+      const note = [withDate ? shortDate(i.date) : '', i.note].filter(Boolean).join(' · ')
+      return `<button class="item${done && i.kind !== 'done' ? ' is-done' : ''}" data-id="${i.id}">
           <span class="item-time num">${time}</span>
-          <span class="item-body"><div class="item-title">${esc(i.title)}</div>${i.note ? `<div class="item-note">${esc(i.note)}</div>` : ''}</span>
+          <span class="item-body"><div class="item-title">${esc(i.title)}</div>${note ? `<div class="item-note">${esc(note)}</div>` : ''}</span>
           ${tag}${lead}
         </button>`
-      }).join('')
     }
+
+    let view = 'agenda' // agenda：接下来 14 天确定的计划和等待；day：选中那天的全部
+    const AGENDA_DAYS = 14
+
+    function renderList() {
+      document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.view === view))
+      if (view === 'agenda') return renderAgenda()
+      $('#dayTitle').textContent = dayLabel(selected)
+      const list = items.filter((i) => i.date === selected).sort(byTime)
+      $('#dayCount').textContent = list.length ? `${list.length} 项` : ''
+      $('#list').innerHTML = list.length ? list.map((i) => rowHtml(i)).join('')
+        : `<div class="empty">这一天还空着<br>点一下下面的麦克风，说一句就行</div>`
+    }
+
+    function renderAgenda() {
+      const t = todayKey(), end = addDays(t, AGENDA_DAYS - 1)
+      const up = items.filter((i) => (i.kind === 'plan' || i.kind === 'wait') && !i.done && i.date >= t && i.date <= end).sort(byTime)
+      const sure = up.filter((i) => i.status !== 'tentative'), maybe = up.filter((i) => i.status === 'tentative')
+      $('#dayTitle').textContent = '接下来两周'
+      $('#dayCount').textContent = sure.length ? `${sure.length} 件` : ''
+      let html = '', last = ''
+      for (const i of sure) {
+        if (i.date !== last) { html += `<div class="agenda-day">${esc(dayLabel(i.date))}</div>`; last = i.date }
+        html += rowHtml(i)
+      }
+      if (!sure.length) html += `<div class="empty">接下来两周没有说定的安排<br>点一下麦克风说一句，或者导入一段聊天</div>`
+      if (maybe.length) html += `<div class="agenda-day">还没定 · ${maybe.length} 件</div>` + maybe.map((i) => rowHtml(i, true)).join('')
+      $('#list').innerHTML = html
+    }
+
+    document.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => { view = b.dataset.view; render() } })
 
     $('#days').addEventListener('click', (e) => {
       const b = e.target.closest('.day'); if (!b) return
-      selected = b.dataset.key
+      selected = b.dataset.key; view = 'day'
       const d = fromKey(selected)
       if (d.getMonth() !== month.getMonth()) month = new Date(d.getFullYear(), d.getMonth(), 1)
       render()
@@ -482,7 +613,7 @@
     const shift = (n) => { month = new Date(month.getFullYear(), month.getMonth() + n, 1); render() }
     $('#prevBtn').onclick = () => shift(-1)
     $('#nextBtn').onclick = () => shift(1)
-    $('#todayBtn').onclick = () => { selected = todayKey(); month = new Date(); month.setDate(1); render() }
+    $('#todayBtn').onclick = () => { selected = todayKey(); month = new Date(); month.setDate(1); view = 'day'; render() }
 
     // 月历左右滑动翻月
     let swipeX = null
@@ -506,8 +637,13 @@
     })
 
     // ---------- 弹层 ----------
-    const open = (id) => $(id).classList.add('show')
-    const close = (el) => el.classList.remove('show')
+    // 开新弹层时收起上一个提示，免得"撤销"浮在弹层上
+    const open = (id) => { $('#toast').classList.remove('show'); $(id).classList.add('show') }
+    const close = (el) => {
+      if (!el.classList.contains('show')) return
+      el.classList.remove('show')
+      el.dispatchEvent(new Event('closed'))
+    }
     document.querySelectorAll('.backdrop').forEach((bd) => {
       bd.addEventListener('click', (e) => { if (e.target === bd || e.target.closest('[data-close]')) close(bd) })
     })
@@ -519,11 +655,11 @@
       detailId = id
       $('#detailTitle').textContent = it.title
       const time = it.time ? it.time + (it.endTime ? '–' + it.endTime : '') : '全天'
-      $('#detailMeta').textContent = `${dayLabel(it.date)} · ${time} · ${KIND[it.kind]}${it.done ? '（已完成）' : ''}`
+      $('#detailMeta').textContent = `${dayLabel(it.date)} · ${time} · ${TYPES[typeOf(it)]}${it.done ? '（已完成）' : ''}`
       $('#detailBlocks').innerHTML =
         (it.note ? `<div class="detail-block"><h4>备注</h4><p>${esc(it.note)}</p></div>` : '') +
         (it.original ? `<div class="detail-block"><h4>原话</h4><p>${esc(it.original)}</p></div>` : '')
-      $('#detailToggle').style.display = it.kind === 'plan' ? '' : 'none'
+      $('#detailToggle').style.display = it.kind === 'plan' || it.kind === 'wait' ? '' : 'none'
       $('#detailToggle').textContent = it.done ? '标为未完成' : '完成'
       open('#detailSheet')
     }
@@ -545,24 +681,30 @@
     // ---------- 服务端能力 ----------
     let caps = { asr: false, ai: false }
     const capsReady = fetch('/api/status').then((r) => r.ok ? r.json() : caps).then((c) => { caps = c }).catch(() => {})
-    capsReady.then(() => { if (!caps.asr) $('#dockHint').textContent = '轻点记一笔' })
+    const idleHint = () => caps.asr ? '点击说话' : '轻点记一笔'
+    capsReady.then(() => { if (phase === 'idle') $('#dockHint').textContent = idleHint(); renderAssist() })
 
     async function api(path, body, method = 'POST') {
       const res = await fetch(path, body ? { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { method })
       const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(json.error || `请求失败（${res.status}）`)
+      if (!res.ok) throw Object.assign(new Error(json.error || `请求失败（${res.status}）`), { status: res.status })
       return json
     }
 
     // ---------- 解析：AI 优先，失败退回本地规则；用户说的话不能丢 ----------
+    // AI 返回一组操作（新增 / 修改 / 打勾 / 删除），没有操作时 reply 就是对问题的回答
+    const PREV_MS = 3 * 60 * 1000 // 这么久之内的上一句会一起发过去，"不对，是周四"就知道在改哪条
+    let lastTurn = null           // { text, ids, at }
+
     async function parse(text, inputMode) {
       if (caps.ai) {
         try {
-          const r = await api('/api/parse', { text, inputMode, today: todayKey(), time: nowTime() })
-          if (r.items.length) return r
+          const prev = lastTurn && Date.now() - lastTurn.at < PREV_MS ? lastTurn : null
+          return await api('/api/parse', { text, inputMode, today: todayKey(), time: nowTime(), prevText: prev?.text, prevIds: prev?.ids })
         } catch (e) { console.warn(e) }
       }
-      return { items: [localParse(text)], reply: '' }
+      // 本地规则只会新增，而且常常不准：一律让你确认
+      return { actions: [{ op: 'create', item: localParse(text) }], reply: '', sure: false, question: '', parseId: null }
     }
 
     function cnNum(v) {
@@ -614,85 +756,383 @@
       return { kind, title: title || text.slice(0, 30), date, time, endTime: null, note: '' }
     }
 
-    // ---------- 确认卡片 ----------
-    let drafts = []
-    let draftOriginal = ''
+    // ---------- 执行操作：逐条调接口，记下改之前的样子，可以撤销 ----------
+    const FIELDS = ['kind', 'status', 'title', 'date', 'time', 'endTime', 'note']
+    const fieldsOf = (i) => ({ kind: i.kind, status: i.kind === 'plan' && i.status === 'tentative' ? 'tentative' : 'confirmed', title: i.title, date: i.date, time: i.time ?? null, endTime: i.endTime ?? null, note: i.note ?? '' })
+    const shortDate = (k) => { const d = fromKey(k); return `${d.getMonth() + 1}月${d.getDate()}日 ${WEEK[d.getDay()]}` }
+    // 比较操作列表用：键排好序再序列化
+    const canon = (v) => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x)
 
-    function showDrafts(result, original) {
-      drafts = result.items.map((i) => ({ ...i }))
-      draftOriginal = original
-      $('#draftSaid').textContent = `“${original}”`
-      renderDrafts(result.reply)
-      open('#draftSheet')
-    }
-
-    function renderDrafts(reply) {
-      const body = $('#draftBody')
-      body.innerHTML = (reply ? `<p class="reply">${esc(reply)}</p>` : '') + drafts.map((d, i) => `
-        <div class="draft" data-i="${i}">
-          <div class="draft-row">
-            <input class="title" data-f="title" value="${esc(d.title)}" aria-label="标题" />
-            <button class="remove" data-remove="${i}" aria-label="去掉这条">×</button>
-          </div>
-          <div class="draft-row">
-            <input class="date" type="date" data-f="date" value="${esc(d.date)}" aria-label="日期" />
-            <input class="time" type="time" data-f="time" value="${esc(d.time || '')}" aria-label="时间（留空为全天）" />
-            <select data-f="kind" aria-label="类型">
-              ${Object.entries(KIND).map(([k, v]) => `<option value="${k}"${d.kind === k ? ' selected' : ''}>${v}</option>`).join('')}
-            </select>
-          </div>
-        </div>`).join('')
-      $('#draftSave').disabled = !drafts.length
-      $('#draftSave').textContent = drafts.length > 1 ? `保存 ${drafts.length} 项` : '保存'
-    }
-
-    $('#draftBody').addEventListener('input', (e) => {
-      const box = e.target.closest('.draft'); const f = e.target.dataset.f
-      if (!box || !f) return
-      const d = drafts[box.dataset.i]
-      d[f] = e.target.value
-      if (f === 'time' && !d.time) { d.time = null; d.endTime = null }
-    })
-    $('#draftBody').addEventListener('click', (e) => {
-      const r = e.target.closest('[data-remove]'); if (!r) return
-      drafts.splice(Number(r.dataset.remove), 1)
-      renderDrafts('')
-    })
-    // 等服务器保存成功再关弹层：失败时卡片还在，说过的话不会丢
-    $('#draftSave').onclick = async () => {
-      const ok = drafts.filter((d) => d.title.trim() && /^\d{4}-\d{2}-\d{2}$/.test(d.date))
-      if (!ok.length) return toast('标题和日期不能空')
-      const now = Date.now()
-      const fresh = ok.map((d, n) => ({
-        id: makeId(), kind: d.kind, title: d.title.trim(), date: d.date,
-        time: d.time || null, endTime: d.time ? d.endTime || null : null,
-        note: d.note || '', original: draftOriginal, done: false, createdAt: now + n,
-      }))
-      const btn = $('#draftSave')
-      btn.disabled = true; btn.textContent = '保存中…'
-      try {
+    /** 返回动过的条目 id 和撤销函数。新增带 newId 时重试不会重复保存（服务端跳过已有 id） */
+    async function applyActions(acts, original) {
+      const now = Date.now(), created = [], before = new Map()
+      const fresh = acts.filter((a) => a.op === 'create')
+        .map((a, n) => ({ id: a.newId || makeId(), ...a.item, original, done: false, createdAt: now + n }))
+      if (fresh.length) {
         const saved = (await api('/api/items', { items: fresh })).items
-        items.push(...saved); cache()
-      } catch (e) {
-        btn.disabled = false; btn.textContent = '重试保存'
-        return toast(e.message || '保存失败，检查一下网络')
+        items.push(...saved); created.push(...saved.map((i) => i.id))
       }
-      selected = ok[0].date
-      const d = fromKey(selected); month = new Date(d.getFullYear(), d.getMonth(), 1)
-      render()
-      close($('#draftSheet'))
-      toast(ok.length > 1 ? `已保存 ${ok.length} 项` : '已保存')
+      for (const a of acts) {
+        const it = a.op !== 'create' && items.find((i) => i.id === a.id)
+        if (!it) continue
+        if (!before.has(it.id)) before.set(it.id, { ...it })
+        if (a.op === 'delete') {
+          await api(`/api/items/${it.id}`, null, 'DELETE').catch((e) => { if (e.status !== 404) throw e })
+          items = items.filter((i) => i.id !== it.id)
+        } else {
+          Object.assign(it, (await api(`/api/items/${it.id}`, a.op === 'complete' ? { done: a.done } : a.patch, 'PATCH')).item)
+        }
+      }
+      cache()
+      return {
+        touched: [...created, ...[...before.keys()].filter((id) => items.some((i) => i.id === id))],
+        async undo() {
+          for (const id of created) await api(`/api/items/${id}`, null, 'DELETE').catch(() => {})
+          items = items.filter((i) => !created.includes(i.id))
+          for (const [id, old] of before) {
+            const cur = items.find((i) => i.id === id)
+            if (cur) Object.assign(cur, (await api(`/api/items/${id}`, old, 'PATCH')).item)
+            else items.push(...(await api('/api/items', { items: [old] })).items)
+          }
+          cache()
+        },
+      }
     }
 
+    const summary = (acts) => acts.length > 1 ? `已完成 ${acts.length} 项`
+      : { create: '已保存', update: '已修改', delete: '已删除', complete: acts[0].done === false ? '已取消打勾' : '已打勾' }[acts[0].op]
 
+    /** 结果报给服务端：自动执行 / 确认 / 改过 / 取消 / 撤销，eval.mjs 拿来做评测集 */
+    function feedback(parseId, outcome, final) {
+      if (parseId) api(`/api/parse/${parseId}/feedback`, { outcome, final: final.map(({ newId, ...a }) => a) }).catch(() => {})
+    }
+
+    /** 执行 + 跳到相关的那天 + 带"撤销"的提示。失败返回 false，以服务器为准重新拉取 */
+    async function run(acts, { original = '', message, parseId = null, outcome = 'auto' } = {}) {
+      let done
+      try { done = await applyActions(acts, original) } catch (e) {
+        toast(e.message || '保存失败，检查一下网络'); sync(); return false
+      }
+      if (original) lastTurn = { text: original, ids: done.touched, at: Date.now() }
+      const was = { selected, month, view }
+      const focus = acts.find((a) => a.op === 'create')?.item.date ?? acts.find((a) => a.op === 'update')?.patch.date
+      if (focus) { selected = focus; view = 'day'; const d = fromKey(focus); month = new Date(d.getFullYear(), d.getMonth(), 1) }
+      render()
+      feedback(parseId, outcome, acts)
+      toast(message || summary(acts), {
+        label: '撤销',
+        run: async () => {
+          try { await done.undo() } catch (e) { toast(e.message || '撤销失败'); return sync() }
+          lastTurn = null; ({ selected, month, view } = was); render(); toast('已撤销')
+          feedback(parseId, 'undone', [])
+        },
+      })
+      return true
+    }
+
+    // ---------- 说完一句：有把握就直接做（可撤销），没把握 / 要删除才弹确认，只是提问就回答 ----------
     async function handleText(text, inputMode) {
       text = text.trim(); if (!text) return
-      $('#draftSaid').textContent = `“${text}”`
-      $('#draftBody').innerHTML = '<div class="spinner"></div>'
-      $('#draftSave').disabled = true
+      setPhase('recognizing', '整理中…')
+      let r
+      try { r = await parse(text, inputMode) } finally { setPhase('idle') }
+      // 要改的条目刚好在别的设备上被删了：这些操作作废
+      const acts = r.actions.filter((a) => a.op === 'create' || items.some((i) => i.id === a.id))
+      if (!acts.length) return r.actions.length ? toast('要改的那条已经不在了') : showAnswer(r, text)
+      const clash = toDrafts(acts).some((d, i, all) => draftClashes(all, i).length)
+      if (inputMode !== 'chat' && r.sure && !clash && acts.length === r.actions.length && !acts.some((a) => a.op === 'delete')) {
+        return run(acts, { original: text, message: r.reply, parseId: r.parseId })
+      }
+      showReview(acts, text, r)
+    }
+
+    let answerCtx = null
+    function showAnswer(r, text) {
+      answerCtx = { text, parseId: r.parseId }
+      $('#answerSaid').textContent = `“${text}”`
+      $('#answerText').textContent = r.reply || '没听懂，换个说法试试？'
+      open('#answerSheet')
+    }
+    // 模型当成提问了，其实是要记一笔：交给本地规则，进确认卡片（会记成"改过"）
+    $('#answerAdd').onclick = () => {
+      close($('#answerSheet'))
+      showReview([{ op: 'create', item: localParse(answerCtx.text) }], answerCtx.text, { parseId: answerCtx.parseId }, [])
+    }
+
+    // ---------- 确认卡片 ----------
+    let review = null // { drafts, text, msg, ask, parseId, modelActs, saved }
+
+    const toDrafts = (acts) => acts.map((a) => {
+      if (a.op === 'create') return { op: 'create', newId: makeId(), item: fieldsOf(a.item) }
+      if (a.op === 'update') return { op: 'update', id: a.id, item: fieldsOf({ ...items.find((i) => i.id === a.id), ...a.patch }) }
+      return { ...a }
+    })
+
+    /** 第 i 张卡片保存后会和哪些计划撞：现有的（去掉这次要改 / 删的）+ 这次的其他卡片 */
+    function draftPool(ds, i) {
+      const changing = new Set(ds.filter((x) => x.id).map((x) => x.id))
+      return [
+        ...items.filter((x) => !changing.has(x.id)),
+        ...ds.filter((x, j) => j !== i && (x.op === 'create' || x.op === 'update')).map((x) => ({ ...x.item, id: x.id || x.newId })),
+      ]
+    }
+    function draftClashes(ds, i) {
+      const d = ds[i]
+      if (d.op !== 'create' && d.op !== 'update') return []
+      return clashes({ ...d.item, id: d.id || d.newId }, draftPool(ds, i))
+    }
+
+    function showReview(acts, text, r, modelActs = acts) {
+      review = {
+        text, parseId: r.parseId ?? null, modelActs, saved: false,
+        msg: r.question || r.reply || '', ask: !!r.question,
+        drafts: toDrafts(acts),
+      }
+      $('#draftSaid').textContent = `“${text.length > 120 ? text.slice(0, 120) + '…' : text}”`
+      renderDrafts()
       open('#draftSheet')
-      const result = await parse(text, inputMode)
-      showDrafts(result, text)
+    }
+
+    /** 修改卡片下面的一行：原来是什么样 */
+    function changeText(d) {
+      const it = items.find((i) => i.id === d.id); if (!it) return ''
+      const t = (v) => v || '全天', out = []
+      if (d.item.title.trim() !== it.title) out.push(`标题「${it.title}」`)
+      if (d.item.date !== it.date) out.push(shortDate(it.date))
+      if ((d.item.time || null) !== (it.time ?? null)) out.push(t(it.time))
+      if (d.item.kind !== it.kind) out.push(KIND[it.kind])
+      return out.length ? `原来：${out.join(' · ')}` : '没有改动'
+    }
+
+    function renderDrafts() {
+      const ds = review.drafts
+      $('#draftBody').innerHTML = (review.msg ? `<p class="reply${review.ask ? ' ask' : ''}">${esc(review.msg)}</p>` : '') + ds.map((d, i) => {
+        const remove = `<button class="remove" data-remove="${i}" aria-label="去掉这条">×</button>`
+        if (d.op === 'create' || d.op === 'update') return `
+        <div class="draft" data-i="${i}">
+          <div class="draft-row">
+            ${d.op === 'update' ? '<span class="op">修改</span>' : ''}
+            <input class="title" data-f="title" value="${esc(d.item.title)}" aria-label="标题" />
+            ${remove}
+          </div>
+          <div class="draft-row">
+            <input class="date" type="date" data-f="date" value="${esc(d.item.date)}" aria-label="日期" />
+            <input class="time" type="time" data-f="time" value="${esc(d.item.time || '')}" aria-label="时间（留空为全天）" />
+            <select data-f="type" aria-label="类型">
+              ${Object.entries(TYPES).map(([k, v]) => `<option value="${k}"${typeOf(d.item) === k ? ' selected' : ''}>${v}</option>`).join('')}
+            </select>
+          </div>
+          ${d.op === 'update' ? `<div class="change">${esc(changeText(d))}</div>` : ''}
+          ${clashLine(ds, i)}
+        </div>`
+        const it = items.find((x) => x.id === d.id)
+        const label = d.op === 'delete' ? '删除' : d.done === false ? '取消打勾' : '打勾'
+        return `
+        <div class="draft op-${d.op}" data-i="${i}">
+          <div class="draft-row">
+            <span class="op">${label}</span>
+            <span class="target">${esc(it ? it.title : '（已经不在了）')}${it ? `<small>${esc(shortDate(it.date))} ${esc(it.time || '全天')}</small>` : ''}</span>
+            ${remove}
+          </div>
+        </div>`
+      }).join('')
+      const onlyCreate = ds.every((d) => d.op === 'create')
+      $('#draftSave').disabled = !ds.length
+      $('#draftSave').textContent = (onlyCreate ? '保存' : '确认') + (ds.length > 1 ? ` ${ds.length} 项` : '')
+    }
+
+    /** 冲突提示 + 一键挪到撞上的那件结束之后 */
+    function clashLine(ds, i) {
+      const c = draftClashes(ds, i)
+      if (!c.length) return ''
+      // 往后找第一个空档：挪到撞上的那件结束之后，又撞上别的就再往后
+      const d = ds[i], pool = draftPool(ds, i), len = spanOf(d.item)[1] - spanOf(d.item)[0]
+      let to = Math.max(...c.map((o) => spanOf(o)[1]))
+      for (let n = 0; n < 20 && to + len <= 24 * 60; n++) {
+        const again = clashes({ ...d.item, id: d.id || d.newId, time: hhmm(to), endTime: d.item.endTime ? hhmm(to + len) : null }, pool)
+        if (!again.length) break
+        to = Math.max(...again.map((o) => spanOf(o)[1]))
+      }
+      const fix = to + len <= 24 * 60 ? `<button data-shift="${i}" data-to="${to}">改到 ${hhmm(to)}</button>` : ''
+      return `<div class="clash-line"><span>和「${esc(c.map((o) => `${o.time} ${o.title}`).join('」「'))}」时间冲突</span>${fix}</div>`
+    }
+
+    $('#draftBody').addEventListener('change', (e) => {
+      const box = e.target.closest('.draft'); const f = e.target.dataset.f
+      if (!box || !f) return
+      const d = review.drafts[box.dataset.i]
+      if (f === 'type') {
+        d.item.kind = e.target.value === 'tentative' ? 'plan' : e.target.value
+        d.item.status = e.target.value === 'tentative' ? 'tentative' : 'confirmed'
+      } else {
+        d.item[f] = e.target.value
+        if (f === 'time' && !d.item.time) { d.item.time = null; d.item.endTime = null }
+      }
+      renderDrafts()
+    })
+    $('#draftBody').addEventListener('input', (e) => {
+      const box = e.target.closest('.draft')
+      if (box && e.target.dataset.f === 'title') review.drafts[box.dataset.i].item.title = e.target.value
+    })
+    $('#draftBody').addEventListener('click', (e) => {
+      const shift = e.target.closest('[data-shift]')
+      if (shift) {
+        const d = review.drafts[shift.dataset.shift], len = spanOf(d.item)[1] - spanOf(d.item)[0], to = Number(shift.dataset.to)
+        d.item.time = hhmm(to)
+        if (d.item.endTime) d.item.endTime = hhmm(to + len)
+        return renderDrafts()
+      }
+      const r = e.target.closest('[data-remove]'); if (!r) return
+      review.drafts.splice(Number(r.dataset.remove), 1)
+      renderDrafts()
+    })
+    // 等服务器执行成功再关弹层：失败时卡片还在，说过的话不会丢
+    $('#draftSave').onclick = async () => {
+      const final = []
+      for (const d of review.drafts) {
+        if (d.op === 'create' || d.op === 'update') {
+          const i = d.item
+          const item = { kind: i.kind, status: i.kind === 'plan' ? i.status : 'confirmed', title: i.title.trim(), date: i.date, time: i.time || null, endTime: i.time ? i.endTime || null : null, note: i.note || '' }
+          if (!item.title || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) return toast('标题和日期不能空')
+          if (d.op === 'create') { final.push({ op: 'create', newId: d.newId, item }); continue }
+          const it = items.find((x) => x.id === d.id); if (!it) continue
+          const old = fieldsOf(it)
+          const patch = Object.fromEntries(FIELDS.filter((k) => item[k] !== old[k]).map((k) => [k, item[k]]))
+          if (Object.keys(patch).length) final.push({ op: 'update', id: d.id, patch })
+        } else if (items.some((x) => x.id === d.id)) {
+          final.push(d.op === 'complete' ? { op: 'complete', id: d.id, done: d.done !== false } : { op: 'delete', id: d.id })
+        }
+      }
+      if (!final.length) { close($('#draftSheet')); return toast('没有要改的') }
+      const btn = $('#draftSave')
+      btn.disabled = true; btn.textContent = '保存中…'
+      const stripped = final.map(({ newId, ...a }) => a)
+      const outcome = canon(stripped) === canon(review.modelActs) ? 'confirmed' : 'edited'
+      const ok = await run(final, { original: review.text, message: review.ask ? '' : review.msg, parseId: review.parseId, outcome })
+      if (!ok) { btn.disabled = false; btn.textContent = '重试'; return }
+      review.saved = true
+      close($('#draftSheet'))
+    }
+    $('#draftSheet').addEventListener('closed', () => {
+      if (review && !review.saved) feedback(review.parseId, 'cancelled', [])
+      review = null
+    })
+
+    // ---------- 助手：网页里的提醒（冲突、快开始了、该等到的、还没定的、没做完的、周回顾）。点"算了"当天不再提 ----------
+    const NUDGED = 'dayplan.nudged'
+    const nudgedKeys = () => { try { return JSON.parse(localStorage.getItem(NUDGED) || '[]') } catch (_) { return [] } }
+    const dismissNudge = (key) => { try { localStorage.setItem(NUDGED, JSON.stringify([...nudgedKeys(), key].slice(-60))) } catch (_) {} }
+    const mondayOf = (k) => addDays(k, -((fromKey(k).getDay() + 6) % 7))
+    const move = (list, date, label) => run(list.map((i) => ({ op: 'update', id: i.id, patch: { date } })), { message: `已把 ${list.length} 件挪到${label}` })
+    const goDay = (date) => { selected = date; view = 'day'; const d = fromKey(date); month = new Date(d.getFullYear(), d.getMonth(), 1); render() }
+    const ASSIST_MAX = 5
+
+    function assistItems() {
+      const t = todayKey(), now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes(), out = []
+      const pending = (test) => items.filter((i) => !i.done && test(i)).sort(byTime)
+
+      // 时间冲突：接下来两周，每天一条
+      const upcoming = pending((i) => blocking(i) && i.date >= t && i.date <= addDays(t, AGENDA_DAYS - 1))
+      for (const date of [...new Set(upcoming.map((i) => i.date))]) {
+        const hit = upcoming.filter((i) => i.date === date && clashes(i).length)
+        if (hit.length) out.push({
+          key: `clash-${date}-${hit.map((i) => i.id + i.time).join()}`, tone: 'warn',
+          text: `${dayLabel(date)}，时间撞了：${hit.map((i) => `${i.time} ${i.title}`).join('、')}`,
+          acts: [{ label: '去看看', run: () => goDay(date) }],
+        })
+      }
+      // 两小时内开始
+      for (const i of pending((i) => i.kind === 'plan' && i.date === t && i.time && toMin(i.time) >= nowMin && toMin(i.time) - nowMin <= 120)) {
+        const m = toMin(i.time) - nowMin
+        out.push({ key: `soon-${i.id}-${i.time}`, text: `${m < 1 ? '现在' : m < 60 ? `${m} 分钟后` : `${Math.floor(m / 60)} 小时${m % 60 ? ` ${m % 60} 分钟` : ''}后`}：${i.time} ${i.title}`, acts: [] })
+      }
+      // 等别人的事到日子了
+      for (const i of pending((i) => i.kind === 'wait' && i.date <= t)) {
+        out.push({
+          key: `wait-${i.id}-${i.date}-${t}`, tone: 'wait',
+          text: `「${i.title}」约在${i.date === t ? '今天' : shortDate(i.date)}，等到了吗？没有的话可以去问一下`,
+          acts: [
+            { label: '推后两天', run: () => run([{ op: 'update', id: i.id, patch: { date: addDays(t, 2) } }], { message: '已推后两天' }) },
+            { label: '等到了', run: () => run([{ op: 'complete', id: i.id, done: true }], { message: '已打勾' }) },
+          ],
+        })
+      }
+      // 还没定的，三天内就到
+      for (const i of pending((i) => i.kind === 'plan' && i.status === 'tentative' && i.date >= t && i.date <= addDays(t, 3))) {
+        out.push({
+          key: `tentative-${i.id}-${i.date}`,
+          text: `「${i.title}」${i.date === t ? '今天' : dayLabel(i.date)}，还没定下来`,
+          acts: [
+            { label: '不去了', run: () => run([{ op: 'delete', id: i.id }], { message: '已删除' }) },
+            { label: '定了', run: () => run([{ op: 'update', id: i.id, patch: { status: 'confirmed' } }], { message: '已定下来' }) },
+          ],
+        })
+      }
+      // 晚上：今天没做完的；前几天过期的
+      const undone = (test) => pending((i) => i.kind === 'plan' && test(i.date))
+      if (now.getHours() >= 20) {
+        const l = undone((d) => d === t)
+        if (l.length) out.push({ key: `tonight-${t}`, text: `今天还有 ${l.length} 件没做完，挪到明天？`, acts: [{ label: '挪到明天', run: () => move(l, addDays(t, 1), '明天') }] })
+      }
+      const overdue = undone((d) => d < t && d >= addDays(t, -7))
+      if (overdue.length) out.push({ key: `overdue-${t}`, text: `前几天有 ${overdue.length} 件计划没做完，挪到今天？`, acts: [{ label: '挪到今天', run: () => move(overdue, t, '今天') }] })
+      // 周日、周一：周回顾
+      const wd = fromKey(t).getDay()
+      if (caps.ai && (wd === 0 || wd === 1)) {
+        const week = wd === 0 ? mondayOf(t) : addDays(mondayOf(t), -7), end = addDays(week, 6)
+        const n = items.filter((i) => i.date >= week && i.date <= end).length
+        if (n >= 3) out.push({ key: `review-${week}`, text: `${wd === 0 ? '这周' : '上周'}记了 ${n} 件事，看看周回顾？`, acts: [{ label: '看看', run: () => openReview(week) }] })
+      }
+      const skip = new Set(nudgedKeys())
+      return out.filter((n) => !skip.has(n.key)).slice(0, ASSIST_MAX)
+    }
+
+    function renderAssist() {
+      const list = assistItems(), el = $('#assist')
+      el.hidden = !list.length
+      el.innerHTML = list.map((n, i) => `
+        <div class="assist-row">
+          <div class="assist-text"><i class="${n.tone || ''}"></i><span>${esc(n.text)}</span></div>
+          <div class="assist-acts">
+            <button class="no" data-no="${i}">${n.acts.length ? '算了' : '知道了'}</button>
+            ${n.acts.map((a, j) => `<button data-act="${i}-${j}">${esc(a.label)}</button>`).join('')}
+          </div>
+        </div>`).join('')
+      el.onclick = (e) => {
+        const no = e.target.closest('[data-no]'), act = e.target.closest('[data-act]')
+        if (no) { dismissNudge(list[no.dataset.no].key); renderAssist() }
+        if (act) {
+          const [i, j] = act.dataset.act.split('-').map(Number)
+          dismissNudge(list[i].key); list[i].acts[j].run(); renderAssist()
+        }
+      }
+    }
+
+    async function openReview(week) {
+      $('#reviewRange').textContent = `${shortDate(week)} – ${shortDate(addDays(week, 6))}`
+      $('#reviewBody').innerHTML = '<div class="spinner"></div>'
+      open('#reviewSheet')
+      try {
+        const { text } = await api('/api/review', { weekStart: week })
+        $('#reviewBody').innerHTML = `<p class="answer">${esc(text)}</p>`
+      } catch (e) {
+        $('#reviewBody').innerHTML = `<p class="answer">${esc(e.message || '周回顾生成失败')}</p>`
+      }
+    }
+
+    // ---------- 导入聊天：一律弹确认卡片 ----------
+    $('#importBtn').onclick = () => {
+      $('#importInput').value = ''
+      $('#importSubmit').disabled = true
+      open('#importSheet')
+      setTimeout(() => $('#importInput').focus(), 60)
+    }
+    $('#importInput').addEventListener('input', () => { $('#importSubmit').disabled = !$('#importInput').value.trim() })
+    $('#importSubmit').onclick = () => {
+      const text = $('#importInput').value
+      if (!caps.ai) return toast('导入聊天要先配置 AI')
+      close($('#importSheet'))
+      handleText(text, 'chat')
     }
 
     // ---------- 打字 ----------
@@ -809,14 +1249,13 @@
     // ---------- 点击说话：点一下开始，再点一下完成，✕ 取消 ----------
     const dock = $('#dock'), mic = $('#mic'), hint = $('#dockHint')
     const waveBars = [...document.querySelectorAll('#wave span')], WAVE_W = [0.35, 0.6, 0.85, 1, 0.85, 0.6, 0.35]
-    const IDLE_HINT = '点击说话'
     let phase = 'idle'   // idle | starting | recording | recognizing
     let recording = null, abortStart = null, startAt = 0, tick = null, maxTimer = null
 
     const voiceOk = () => caps.asr && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia
     const clock = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 
-    function setPhase(p, text) {
+    function setPhase(p, text = idleHint()) {
       phase = p
       dock.classList.toggle('recording', p === 'starting' || p === 'recording')
       dock.classList.toggle('busy', p === 'recognizing')
@@ -832,7 +1271,7 @@
       await capsReady
       if (aborted) return
       if (!voiceOk()) {
-        abortStart = null; setPhase('idle', IDLE_HINT)
+        abortStart = null; setPhase('idle')
         if (caps.asr && !window.isSecureContext) toast('这里用不了麦克风（需要 HTTPS 或 localhost），先打字吧')
         return openTyping()
       }
@@ -840,7 +1279,7 @@
       try { r = await startRecording() } catch (e) {
         abortStart = null
         if (aborted) return
-        setPhase('idle', IDLE_HINT)
+        setPhase('idle')
         toast(`${e.message}，先打字吧`); return openTyping()
       }
       abortStart = null
@@ -858,7 +1297,7 @@
     }
 
     function cancel() {
-      if (phase === 'starting') { abortStart?.(); abortStart = null; setPhase('idle', IDLE_HINT) }
+      if (phase === 'starting') { abortStart?.(); abortStart = null; setPhase('idle') }
       else if (phase === 'recording') finish(true)
     }
 
@@ -867,7 +1306,7 @@
       const r = recording; recording = null
       if (!r) return
       if (cancelled || Date.now() - startAt < MIN_MS) {
-        r.cancel(); setPhase('idle', IDLE_HINT)
+        r.cancel(); setPhase('idle')
         if (!cancelled) toast('太短了，再说一次')
         return
       }
@@ -875,12 +1314,12 @@
       try {
         const samples = await r.stop()
         const { text } = await api('/api/speech', { audio: toWavBase64(samples) })
-        if (text) handleText(text, 'voice')
+        if (text) await handleText(text, 'voice')
         else toast('没听清，请再说一遍')
       } catch (e) {
         toast(e.message || '语音识别失败')
       } finally {
-        setPhase('idle', IDLE_HINT)
+        setPhase('idle')
       }
     }
 
