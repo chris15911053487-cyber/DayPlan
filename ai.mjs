@@ -36,7 +36,8 @@ export function cleanItem(raw, today) {
     date: DATE_RE.test(raw.date) ? raw.date : today,
     time,
     endTime: time ? fixTime(raw.endTime) : null,
-    note: String(raw.note ?? '').trim().slice(0, 300),
+    // 导入的会议纪要整理在备注里，可以长一些
+    note: String(raw.note ?? '').trim().slice(0, 2000),
   }
 }
 
@@ -73,12 +74,17 @@ status（只对 plan 有意义，其余一律 confirmed）：
   - reply 只写一两句总结（"这个月还有 12 件没做，下周一最满，有 6 件"），不要逐条罗列，不要出现 # 编号。
   - 问的是某一件事（"明天几点开会"）就直接在 reply 里答，show 填那一条。没有相关条目时 show 为空数组，reply 直接说。
 
-## 粘贴的聊天记录（【输入方式】是"聊天记录"时）
-- "我"是用户本人；只提炼和用户有关的事：用户答应要做的 → plan；别人答应给用户的 → wait；说定的见面、会议 → plan（confirmed）；没说定的 → plan（tentative）。
-- 闲聊、表情、和用户无关的事都不要。同一件事说了好几遍只记一条，以最后说定的为准。
-- 另外新增一条 idea，title 是"和某某聊天要点"（看不出是谁就写"聊天要点"），note 用一到三句话写这段聊天的主要内容，date 填今天。
-- 聊天里的"明天""周五"按聊天发生的日期理解；看不出是哪天发的，就按今天算，并且 sure = false。
-- reply 用一句话说提炼了几件事。
+## 粘贴的聊天记录、会议纪要、笔记（【输入方式】是"粘贴的内容"时）
+先看是哪一种：
+- 聊天记录（有"某某：……"一来一回）："我"是用户本人；只提炼和用户有关的事：用户答应要做的 → plan；别人答应给用户的 → wait；说定的见面、会议 → plan（confirmed）；没说定的 → plan（tentative）。闲聊、表情、和用户无关的事都不要。
+- 会议纪要、笔记、文章：看不出哪个人是用户，所以纪要里的待办、下次会议、截止日期都记下来 → plan；有负责人就写进 title（"张三：周五前交方案"）。只是讨论过、没说定的 → plan（tentative）。
+- 同一件事说了好几遍只记一条，以最后说定的为准。
+- 不管哪一种，都要另外新增一条 idea 把内容记下来（这一条最重要，不能省）：
+  - title：会议纪要写"某某会议纪要"（用纪要里的会议名或主题），聊天写"和某某聊天要点"，笔记写"某某笔记"；看不出就写"会议纪要"或"聊天要点"。
+  - note：整理后的纪要正文，分几行写，每行一个要点，用"- "开头：主题、主要讨论内容、结论和决定、各人的分工和截止时间、遗留问题。内容少就一到三行，内容多可以写十几行，但不超过 800 字；用原文里的说法，不要编。
+  - date：内容里写了会议或聊天是哪天就填那天，没写就填今天。
+- 内容里的"明天""周五"按它发生的日期理解；看不出是哪天，就按今天算，并且 sure = false。
+- reply 用一句话说记下了什么、提炼了几件事。
 
 ## 日期和时间
 - 日期一律查用户消息里的【日期对照】，不要自己推算星期。一周从周一开始："这周五"是本周五，"下周三"是下周三。
@@ -145,7 +151,7 @@ export function buildUserMessage({ text, today, time, inputMode, ctx = [], prevT
     `【日期对照】\n${lines.join('\n')}`,
     `【现有条目】（只列出相关的一部分；修改、打勾、删除时 ref 填 # 后面的编号）\n${rows.join('\n') || '（没有）'}`,
     ...(prevText ? [`【上一句】${prevText}`] : []),
-    `【输入方式】${{ voice: '语音（可能有同音错字）', chat: '粘贴的聊天记录' }[inputMode] ?? '打字'}`,
+    `【输入方式】${{ voice: '语音（可能有同音错字）', chat: '粘贴的内容（聊天记录、会议纪要或笔记）' }[inputMode] ?? '打字'}`,
     `【用户的话】${text}`,
   ].join('\n')
 }
@@ -213,7 +219,7 @@ export async function aiParse(ai, input) {
   const data = parseJsonLoose(await chat(ai, [
     { role: 'system', content: SYSTEM_PROMPT },
     { role: 'user', content: buildUserMessage(input) },
-  ], { json: true, maxTokens: input.inputMode === 'chat' ? 3000 : 1500 }))
+  ], { json: true, maxTokens: input.inputMode === 'chat' ? 4000 : 1500 }))
   const ctx = input.ctx ?? []
   const raw = Array.isArray(data.actions) ? data.actions : []
   const actions = raw.map((a) => cleanAction(a, ctx, input.today)).filter(Boolean)

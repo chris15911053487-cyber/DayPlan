@@ -74,7 +74,7 @@ function cleanStored(raw, existing, via) {
   const next = {
     id: existing?.id ?? raw.id,
     ...base,
-    original: String(raw.original ?? existing?.original ?? '').slice(0, 2000),
+    original: String(raw.original ?? existing?.original ?? '').slice(0, 6000), // 导入的聊天、纪要原文最长 6000 字
     done: typeof raw.done === 'boolean' ? raw.done : !!existing?.done,
     createdAt: existing?.createdAt ?? (Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now()),
     updatedAt: Date.now(),
