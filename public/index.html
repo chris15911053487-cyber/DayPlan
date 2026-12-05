@@ -409,6 +409,30 @@
     .btn.ghost { color: var(--ink-2); background: var(--surface-2); }
     .btn.danger { color: var(--red); background: var(--surface-2); }
 
+    /* 总结 */
+    .pick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .pick button { height: 32px; padding: 0 12px; border-radius: 10px; font-size: 13px; color: var(--ink-2); background: var(--surface-2); }
+    .pick button.on { color: var(--on-blue); background: var(--blue); font-weight: 600; }
+    .pick button[hidden] { display: none; }
+    .sum-input {
+      display: block; width: 100%; height: 42px; border: 0; outline: 0; border-radius: 12px; padding: 0 12px;
+      background: var(--surface-2); font-size: 14px;
+    }
+    .sum-input::placeholder { color: var(--muted); }
+    #sumOut:empty { display: none; }
+    #sumOut { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+    .sum-meta { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+    .sum-meta summary { cursor: pointer; }
+    .sum-meta .ans { margin-top: 6px; }
+    .sum-text { font-size: 14.5px; line-height: 1.75; color: var(--ink); }
+    .sum-text p { margin: 0 0 8px; }
+    .sum-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .sum-acts button { height: 34px; padding: 0 12px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--blue); background: var(--blue-soft); }
+    .sum-refine { display: flex; gap: 8px; margin-top: 12px; }
+    .sum-refine .sum-input { flex: 1; min-width: 0; }
+    .sum-refine button { flex: none; height: 42px; padding: 0 14px; border-radius: 12px; font-size: 14px; font-weight: 600; color: var(--on-blue); background: var(--blue); }
+    .sum-wait { color: var(--muted); font-size: 13px; text-align: center; margin-top: -6px; }
+
     /* 登录 / 注册：盖住整个页面 */
     .auth { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: var(--bg); }
     .auth[hidden] { display: none; }
@@ -459,6 +483,9 @@
         <span id="yearTitle" class="num"></span>
       </div>
       <div class="head-actions">
+        <button class="icon-btn" id="summaryBtn" aria-label="总结">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4.5" y="3.5" width="15" height="17" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
         <button class="icon-btn" id="historyBtn" aria-label="对话记录">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
@@ -556,12 +583,25 @@
     </div>
   </div>
 
-  <!-- 周回顾 -->
-  <div class="backdrop" id="reviewSheet">
+  <!-- 总结：点顶部按钮，或者说"总结一下这周""写个周报""首页改版什么进展" -->
+  <div class="backdrop" id="summarySheet">
     <div class="sheet">
-      <div class="sheet-head"><h3>周回顾</h3><button class="close" data-close aria-label="关闭">×</button></div>
-      <div class="said num" id="reviewRange"></div>
-      <div id="reviewBody"></div>
+      <div class="sheet-head"><h3>总结</h3><button class="close" data-close aria-label="关闭">×</button></div>
+      <div class="pick" id="sumRange">
+        <button data-range="today">今天</button>
+        <button data-range="week">本周</button>
+        <button data-range="lastweek">上周</button>
+        <button data-range="month">本月</button>
+        <button data-range="lastmonth">上月</button>
+        <button data-range="custom" id="sumCustom" hidden></button>
+      </div>
+      <div class="pick" id="sumStyle">
+        <button data-style="self">给自己看</button>
+        <button data-style="report">日报 / 周报（发给别人）</button>
+      </div>
+      <input class="sum-input" id="sumTopic" maxlength="40" placeholder="只看某件事或某个人（可不填），比如：首页改版" />
+      <div class="actions"><button class="btn primary" id="sumGo">生成总结</button></div>
+      <div id="sumOut"></div>
     </div>
   </div>
 
@@ -1041,7 +1081,8 @@
     async function applyActions(acts, original, via) {
       const now = Date.now(), created = [], before = new Map()
       const fresh = acts.filter((a) => a.op === 'create')
-        .map((a, n) => ({ id: a.newId || makeId(), ...a.item, original, done: false, createdAt: now + n }))
+        // 导入的长原文只完整存在纪要（想法）那一条上，其余条目留开头一段，免得每条都存一遍几万字
+        .map((a, n) => ({ id: a.newId || makeId(), ...a.item, original: a.item.kind === 'idea' ? original : original.slice(0, 2000), done: false, createdAt: now + n }))
       if (fresh.length) {
         const saved = (await api('/api/items', { items: fresh, via })).items
         items.push(...saved); created.push(...saved.map((i) => i.id))
@@ -1313,6 +1354,13 @@
       step(t, '理解意图', r.local ? '没配 AI 或 AI 出错，改用本地规则（只能新增）'
         : !r.actions.length ? r.understood || '没有要改的，直接回答' : `${t.intent}${r.understood ? '：' + r.understood : ''}`)
 
+      if (r.summary) {
+        const spec = { ...r.summary, ask: text }
+        t.intent = '总结'
+        step(t, '总结', `${rangeText(spec.from, spec.to)}${spec.topic ? ' · ' + spec.topic : ''} · ${spec.style === 'report' ? '日报周报' : '给自己看'}`)
+        openSummary(spec, { auto: true })
+        return endTurn(t, 'answer', r.reply || '在总结了', [{ label: '看总结', run: () => openSummary(spec, { auto: true }) }])
+      }
       if (!acts.length) {
         if (r.actions.length) { step(t, '对照日程', '要改的那条已经不在了', 'warn'); return endTurn(t, 'failed') }
         const answer = r.reply || '没听懂，换个说法试试？'
@@ -1574,7 +1622,7 @@
       if (caps.ai && (wd === 0 || wd === 1)) {
         const week = wd === 0 ? mondayOf(t) : addDays(mondayOf(t), -7), end = addDays(week, 6)
         const n = items.filter((i) => i.date >= week && i.date <= end).length
-        if (n >= 3) out.push({ key: `review-${week}`, text: `${wd === 0 ? '这周' : '上周'}记了 ${n} 件事，看看周回顾？`, acts: [{ label: '看看', run: () => openReview(week) }] })
+        if (n >= 3) out.push({ key: `review-${week}`, text: `${wd === 0 ? '这周' : '上周'}记了 ${n} 件事，总结一下？`, acts: [{ label: '总结', run: () => openSummary({ from: week, to: end }, { auto: true }) }] })
       }
       const skip = new Set(nudgedKeys())
       return out.filter((n) => !skip.has(n.key)).slice(0, ASSIST_MAX)
@@ -1604,17 +1652,124 @@
       }
     }
 
-    async function openReview(week) {
-      $('#reviewRange').textContent = `${shortDate(week)} – ${shortDate(addDays(week, 6))}`
-      $('#reviewBody').innerHTML = '<div class="spinner"></div>'
-      open('#reviewSheet')
+    // ---------- 总结：一段时间（或某件事）交给 AI 写，出来以后能复制、存成一条、把没做完的挪走、接着改 ----------
+    const monthEnd = (k) => { const d = fromKey(k); return keyOf(new Date(d.getFullYear(), d.getMonth() + 1, 0)) }
+    function rangeOf(name) {
+      const t = todayKey(), mon = mondayOf(t), first = t.slice(0, 8) + '01'
+      if (name === 'today') return [t, t]
+      if (name === 'week') return [mon, addDays(mon, 6)]
+      if (name === 'lastweek') return [addDays(mon, -7), addDays(mon, -1)]
+      if (name === 'month') return [first, monthEnd(first)]
+      const lastFirst = addDays(first, -1).slice(0, 8) + '01'
+      return [lastFirst, monthEnd(lastFirst)]
+    }
+    const rangeText = (from, to) => from === to ? shortDate(from) : `${shortDate(from)} – ${shortDate(to)}`
+    let sum = null // { from, to, style, topic, keywords, ask, text, ids, busy }
+
+    function renderSumPick() {
+      const named = ['today', 'week', 'lastweek', 'month', 'lastmonth'].find((n) => rangeOf(n).join() === `${sum.from},${sum.to}`)
+      $('#sumCustom').hidden = !!named
+      $('#sumCustom').textContent = rangeText(sum.from, sum.to)
+      document.querySelectorAll('#sumRange button').forEach((b) => b.classList.toggle('on', b.dataset.range === (named || 'custom')))
+      document.querySelectorAll('#sumStyle button').forEach((b) => b.classList.toggle('on', b.dataset.style === sum.style))
+    }
+    $('#sumRange').onclick = (e) => {
+      const b = e.target.closest('[data-range]'); if (!b || b.dataset.range === 'custom') return
+      ;[sum.from, sum.to] = rangeOf(b.dataset.range); renderSumPick()
+    }
+    $('#sumStyle').onclick = (e) => {
+      const b = e.target.closest('[data-style]'); if (b) { sum.style = b.dataset.style; renderSumPick() }
+    }
+
+    /** spec：{ from, to, style, topic, keywords }，从语音来的会带 ask（原话）并直接生成 */
+    function openSummary(spec = {}, { auto = false } = {}) {
+      const [from, to] = spec.from ? [spec.from, spec.to] : rangeOf('week')
+      sum = { from, to, style: spec.style || 'self', topic: spec.topic || '', keywords: spec.keywords || [], ask: spec.ask || '', text: '', ids: [] }
+      $('#sumTopic').value = sum.topic
+      $('#sumOut').innerHTML = ''
+      renderSumPick()
+      open('#summarySheet')
+      if (auto) generateSummary()
+    }
+    $('#summaryBtn').onclick = () => caps.ai ? openSummary() : toast('总结要先配置 AI')
+    $('#sumGo').onclick = () => {
+      const topic = $('#sumTopic').value.trim()
+      if (topic !== sum.topic) { sum.topic = topic; sum.keywords = []; sum.ask = '' }
+      generateSummary()
+    }
+
+    async function generateSummary(instruction = '') {
+      if (sum.busy) return
+      const cur = sum
+      cur.busy = true
+      $('#sumGo').disabled = true
+      if (!instruction) $('#sumOut').innerHTML = '<div class="spinner"></div><p class="sum-wait">在看这段时间的全部记录，内容多的话要等一会儿…</p>'
+      else $('#sumOut').querySelector('.sum-refine button').textContent = '改写中…'
       try {
-        const { text } = await api('/api/review', { weekStart: week })
-        $('#reviewBody').innerHTML = `<p class="answer">${esc(text)}</p>`
+        const r = await api('/api/summary', {
+          from: cur.from, to: cur.to, style: cur.style, topic: cur.topic, keywords: cur.keywords, ask: cur.ask, today: todayKey(),
+          ...(instruction ? { previous: cur.text, instruction } : {}),
+        })
+        if (sum !== cur) return // 生成期间关掉重开了
+        Object.assign(cur, { text: r.text, ids: r.ids })
+        renderSummary()
       } catch (e) {
-        $('#reviewBody').innerHTML = `<p class="answer">${esc(e.message || '周回顾生成失败')}</p>`
+        if (sum !== cur) return
+        if (instruction) { toast(e.message || '改写失败'); renderSummary() }
+        else $('#sumOut').innerHTML = `<div class="empty">${esc(e.message || '总结生成失败')}</div>`
+      } finally {
+        cur.busy = false
+        $('#sumGo').disabled = false
       }
     }
+
+    /** 范围内（有主题时只算总结用到的）该做还没做的计划：日期不晚于今天 */
+    function sumPending() {
+      const t = todayKey(), used = new Set(sum.ids)
+      return items.filter((i) => i.kind === 'plan' && !i.done && i.date >= sum.from && i.date <= sum.to && i.date <= t && (!sum.topic || used.has(i.id))).sort(byTime)
+    }
+    function sumTitle() {
+      const r = sum.from === sum.to ? `${+sum.from.slice(5, 7)}/${+sum.from.slice(8)}` : `${+sum.from.slice(5, 7)}/${+sum.from.slice(8)}–${+sum.to.slice(5, 7)}/${+sum.to.slice(8)}`
+      if (sum.topic) return `${sum.topic}进展（${r}）`
+      const span = sum.from === sum.to ? 'day' : sum.to.slice(8) >= '28' && sum.from.slice(8) === '01' ? 'month' : 'week'
+      const name = sum.style === 'report' ? { day: '日报', week: '周报', month: '月报' }[span] : { day: '小结', week: '周小结', month: '月小结' }[span]
+      return `${name}（${r}）`
+    }
+    function renderSummary() {
+      const pending = sumPending()
+      $('#sumOut').innerHTML = `
+        <div class="sum-meta">${esc(rangeText(sum.from, sum.to))}${sum.topic ? ` · ${esc(sum.topic)}` : ''} ·
+          ${sum.ids.length ? `<details><summary>根据 ${sum.ids.length} 条记录 ▾</summary>${answerList(sum.ids)}</details>` : '没有记录'}</div>
+        <div class="md sum-text">${mdLite(sum.text)}</div>
+        <div class="sum-acts">
+          <button data-sum="copy">复制</button>
+          <button data-sum="save">存成一条记录</button>
+          ${pending.length ? `<button data-sum="move">没做完的 ${pending.length} 件挪到明天</button>` : ''}
+        </div>
+        <form class="sum-refine"><input class="sum-input" maxlength="300" placeholder="接着说：短一点 / 按项目分 / 正式一点" /><button>改</button></form>`
+      $('#sumOut').querySelector('.sum-refine').onsubmit = (e) => {
+        e.preventDefault()
+        const v = e.target.querySelector('input').value.trim()
+        if (v) generateSummary(v)
+      }
+    }
+    $('#sumOut').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-sum]'); if (!b || !sum) return
+      const via = { mode: 'assistant', text: `总结：${sumTitle()}` }
+      if (b.dataset.sum === 'copy') copyText(mdPlain(sum.text))
+      if (b.dataset.sum === 'save') {
+        const date = sum.to > todayKey() ? todayKey() : sum.to
+        run([{ op: 'create', item: { kind: 'idea', status: 'confirmed', title: sumTitle(), date, time: null, endTime: null, note: mdPlain(sum.text).slice(0, 10000) } }],
+          { original: sum.ask || sumTitle(), message: `已存成「${sumTitle()}」`, via })
+        close($('#summarySheet'))
+      }
+      if (b.dataset.sum === 'move') {
+        const list = sumPending(), t = addDays(todayKey(), 1)
+        viaOverride = via
+        try { move(list, t, '明天') } finally { viaOverride = null }
+        setTimeout(renderSummary, 300)
+      }
+    })
 
     // ---------- 对话记录：每句话的处理过程，存在服务器上 ----------
     const OUTCOME = { auto: '已执行', confirmed: '确认后执行', edited: '改过后执行', cancelled: '取消了', undone: '已撤销', answer: '回答了', failed: '没办成' }
@@ -1640,6 +1795,7 @@
     }
 
     // ---------- 导入聊天：一律弹确认卡片 ----------
+    const MAX_IMPORT = 50000 // 和 server.mjs 一致
     $('#importBtn').onclick = () => {
       $('#importInput').value = ''
       $('#importSubmit').disabled = true
@@ -1650,6 +1806,7 @@
     $('#importSubmit').onclick = () => {
       const text = $('#importInput').value
       if (!caps.ai) return toast('导入聊天要先配置 AI')
+      if (text.trim().length > MAX_IMPORT) return toast(`太长了：${text.trim().length} 字，一次最多 ${MAX_IMPORT} 字，分几次导入吧`)
       close($('#importSheet'))
       handleText(text, 'chat')
     }

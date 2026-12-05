@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { extname, join, normalize } from 'node:path'
 import { ROOT, cfg } from './config.mjs'
-import { DATE_RE, TIME_RE, addDays, aiParse, aiReview, buildContext, cleanItem, weekdayOf } from './ai.mjs'
+import { DATE_RE, TIME_RE, aiParse, aiSummary, buildContext, cleanItem, cleanSummarySpec, pickForSummary } from './ai.mjs'
 import { createAuth, ipOf, makeSaver, sessionCookie, tokenOf } from './auth.mjs'
 
 const PUBLIC = join(ROOT, 'public')
@@ -29,6 +29,8 @@ class HttpError extends Error {
 const MAX_ITEMS = 10_000
 // 对话记录：每说一句话的处理过程（听到什么、理解成什么、找到哪条、结果），每人最近 300 句
 const MAX_TURNS = 300
+// 一次导入的聊天、纪要最长多少字（原文整段保存在纪要那一条上）
+const MAX_IMPORT = 50_000
 const stores = new Map()
 
 /** 一个用户的日程和对话记录；同一用户并发请求共用同一次读取 */
@@ -74,7 +76,7 @@ function cleanStored(raw, existing, via) {
   const next = {
     id: existing?.id ?? raw.id,
     ...base,
-    original: String(raw.original ?? existing?.original ?? '').slice(0, 6000), // 导入的聊天、纪要原文最长 6000 字
+    original: String(raw.original ?? existing?.original ?? '').slice(0, MAX_IMPORT), // 导入的聊天、纪要原文
     done: typeof raw.done === 'boolean' ? raw.done : !!existing?.done,
     createdAt: existing?.createdAt ?? (Number.isFinite(raw.createdAt) ? raw.createdAt : Date.now()),
     updatedAt: Date.now(),
@@ -192,18 +194,15 @@ function cleanFinal(list) {
   }).filter(Boolean)
 }
 
-// ---- 周回顾：同一用户同一周的条目没变就用上次生成的 ----
-const reviews = new Map()
-
 const auth = await createAuth(cfg.dataDir, HttpError)
 
 // ---- HTTP ----
-async function readJson(req, limit) {
+async function readJson(req, limit, tooLarge = '一次最长 60 秒') {
   let size = 0
   const chunks = []
   for await (const c of req) {
     size += c.length
-    if (size > limit) throw new HttpError(413, '一次最长 60 秒')
+    if (size > limit) throw new HttpError(413, tooLarge)
     chunks.push(c)
   }
   try {
@@ -240,7 +239,7 @@ async function handle(req, res) {
   const user = url.pathname.startsWith('/api/') ? auth.userOf(tokenOf(req)) : null
   if (url.pathname.startsWith('/api/') && !user) throw new HttpError(401, '请先登录')
   if (url.pathname === '/api/me') return send(res, 200, { user })
-  const st = user && /^\/api\/(parse|turns|review|items)\b/.test(url.pathname) ? await storeOf(user.id) : null
+  const st = user && /^\/api\/(parse|turns|summary|items)\b/.test(url.pathname) ? await storeOf(user.id) : null
 
   if (url.pathname === '/api/speech' && req.method === 'POST') {
     if (!asrEnabled) throw new HttpError(503, '语音识别还没配置，先打字吧')
@@ -256,10 +255,10 @@ async function handle(req, res) {
 
   if (url.pathname === '/api/parse' && req.method === 'POST') {
     if (!aiEnabled) throw new HttpError(503, 'AI 未配置')
-    const body = await readJson(req, 64 * 1024)
-    // 粘贴的聊天记录可以长一些
+    const body = await readJson(req, 512 * 1024, `内容太长了，一次最多 ${MAX_IMPORT} 字`)
+    // 粘贴的聊天记录、会议纪要可以很长
     const inputMode = ['voice', 'chat'].includes(body.inputMode) ? body.inputMode : 'text'
-    const text = String(body.text ?? '').trim().slice(0, inputMode === 'chat' ? 6000 : 500)
+    const text = String(body.text ?? '').trim().slice(0, inputMode === 'chat' ? MAX_IMPORT : 500)
     if (!text) throw new HttpError(400, '说点什么吧')
     // 日期和时间用浏览器本地的，和日历显示保持一致
     const today = DATE_RE.test(body.today) ? body.today : new Date().toISOString().slice(0, 10)
@@ -308,25 +307,24 @@ async function handle(req, res) {
     }
   }
 
-  if (url.pathname === '/api/review' && req.method === 'POST') {
+  // 总结：一段时间（或某件事）的全部条目连同备注交给模型写；带上一版和要求就是改写
+  if (url.pathname === '/api/summary' && req.method === 'POST') {
     if (!aiEnabled) throw new HttpError(503, 'AI 未配置')
-    const body = await readJson(req, 4 * 1024)
-    const week = String(body.weekStart ?? '')
-    if (!DATE_RE.test(week) || weekdayOf(week) !== 1) throw new HttpError(400, '请求格式不对')
-    const end = addDays(week, 6)
-    const list = st.items.filter((i) => i.date >= week && i.date <= end)
-    if (!list.length) throw new HttpError(400, '这周还没有记录')
-    const sig = list.map((i) => `${i.id}:${i.updatedAt}`).sort().join()
-    const hit = reviews.get(`${user.id}:${week}`)
-    if (hit?.sig === sig) return send(res, 200, { text: hit.text })
+    const body = await readJson(req, 64 * 1024)
+    const spec = cleanSummarySpec(body)
+    if (!spec) throw new HttpError(400, '时间范围不对')
+    const today = DATE_RE.test(body.today) ? body.today : new Date().toISOString().slice(0, 10)
+    const picked = pickForSummary(st.items, spec)
+    const str = (v, n) => String(v ?? '').trim().slice(0, n)
     try {
-      const text = await aiReview(cfg.ai, week, list)
-      reviews.set(`${user.id}:${week}`, { sig, text })
-      if (reviews.size > 2000) reviews.delete(reviews.keys().next().value)
-      return send(res, 200, { text })
+      const text = await aiSummary(cfg.ai, {
+        ...spec, ...picked, today,
+        ask: str(body.ask, 500), previous: str(body.previous, 8000), instruction: str(body.instruction, 300),
+      })
+      return send(res, 200, { text, ids: picked.list.map((i) => i.id) })
     } catch (err) {
-      console.error('[review]', err.message)
-      throw new HttpError(502, '周回顾生成失败')
+      console.error('[summary]', err.message)
+      throw new HttpError(502, '总结生成失败，再试一次')
     }
   }
 
@@ -334,7 +332,7 @@ async function handle(req, res) {
   if (url.pathname === '/api/items') {
     if (req.method === 'GET') return send(res, 200, { items: st.items })
     if (req.method === 'POST') {
-      const body = await readJson(req, 256 * 1024)
+      const body = await readJson(req, 1024 * 1024, '内容太长了')
       const incoming = Array.isArray(body.items) ? body.items : []
       if (!incoming.length) throw new HttpError(400, '没有要保存的内容')
       if (st.items.length + incoming.length > MAX_ITEMS) throw new HttpError(507, '条目太多了，先删掉一些旧的')

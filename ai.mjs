@@ -1,4 +1,4 @@
-// AI：把一句话变成对日历的操作（新增 / 修改 / 打勾 / 删除，或者回答问题），以及周回顾。
+// AI：把一句话变成对日历的操作（新增 / 修改 / 打勾 / 删除，或者回答问题），以及写总结（日报、周报、某件事的进展）。
 // 只管和模型打交道，不碰存储和 HTTP，eval.mjs 直接拿它重跑评测。
 // 系统提示词固定不变（前缀缓存），变化的内容都放用户消息。
 
@@ -36,15 +36,15 @@ export function cleanItem(raw, today) {
     date: DATE_RE.test(raw.date) ? raw.date : today,
     time,
     endTime: time ? fixTime(raw.endTime) : null,
-    // 导入的会议纪要整理在备注里，可以长一些
-    note: String(raw.note ?? '').trim().slice(0, 2000),
+    // 导入的会议纪要整理在备注里，长文档的纪要可以写得很长
+    note: String(raw.note ?? '').trim().slice(0, 10_000),
   }
 }
 
 export const SYSTEM_PROMPT = `你是极简日历 DayPlan 的助手。用户说一句话，你把它变成对日历的操作，或者回答关于日历的问题。只输出一个 json 对象。
 
 ## 输出格式（json）
-{"understood":"一句话复述你理解的用户想做什么","actions":[操作…],"reply":"一句简短中文","show":[],"sure":true,"question":""}
+{"understood":"一句话复述你理解的用户想做什么","actions":[操作…],"reply":"一句简短中文","show":[],"summary":null,"sure":true,"question":""}
 
 操作是下面四种之一，每个操作都可以加一个 "why"：一句话说依据（"你说的'明天的会'就是 #3"），改、打勾、删除必须写：
 - 新增：{"op":"create","item":{"kind":"plan|wait|done|idea","status":"confirmed|tentative","title":"标题","date":"YYYY-MM-DD","time":"HH:mm 或 null","endTime":"HH:mm 或 null","note":"补充信息或空字符串"}}
@@ -67,8 +67,14 @@ status（只对 plan 有意义，其余一律 confirmed）：
 - 要改、挪、打勾、取消已有的事（"把明天的会改到四点""跑步那条打勾""周五的报告不用交了"）→ 在【现有条目】里找到它，ref 填它的编号。ref 只能用列表里出现的编号；找不到对应的条目就不要编，在 reply 里说没找到。
 - "取消""不去了""删掉" → delete；"做完了""搞定了"说的是已有的计划 → complete。
 - "不对""改成""是周四不是周三"这类话，多半是在改【上一句】刚记下的条目（标了"←上一句"）：update 它，不要再新建一条。
-- 让你（助手）现在就做的事不是日程：总结、整理、回顾、分析、汇总、生成报告、帮我看看 / 列一下 / 想想（"你帮我总结一下前面的""生成总结报告""帮我看看这周忙不忙"）→ actions 为空数组，直接在 reply 里根据【现有条目】（包括备注）做出来，可以用几行列表，show 填用到的条目。
-  只有用户说的是他自己要在某个时间做（"明天下午写总结报告""周五前交周报"）才是 plan。拿不准就当成让你做，回答，不要记成日程。
+- 要你现在总结、回顾、汇总、写日报 / 周报 / 月报，或者问某件事、某个人、某个项目的进展（"总结一下这周""帮我写个周报""这个月忙了些啥""今天干了啥""首页改版现在什么进展""和老王之间还有啥没了的"）→ actions 为空数组，填 summary，App 会把这段时间的全部条目连同备注交给专门写总结的助手：
+  {"from":"YYYY-MM-DD","to":"YYYY-MM-DD","style":"self|report","topic":"主题或空字符串","keywords":["在条目里找相关内容用的词"]}
+  - from / to：今天干了啥、日报 = 今天到今天；这周、周报 = 本周一到本周日；上周 = 上周一到上周日；这个月、月报 = 本月 1 号到月底；上个月同理；只说"总结一下"没说时间 = 本周；跟进某件事、某个人没说时间 = 往前 90 天到往后 30 天。
+  - style：日报、周报、月报、汇报、要发给领导 / 同事 / 群里 → report；其余 → self。
+  - topic、keywords：只问某件事、某个人、某个项目时才填，keywords 写 1–4 个可能出现在条目标题或备注里的词（"首页改版" → ["首页改版","首页","改版"]）；总结整段时间时 topic 为空字符串、keywords 为空数组。
+  - reply 一句话说要总结什么（"好的，总结 12 月 1 日到 7 日这一周"）。
+  只有用户说的是他自己要在某个时间做（"明天下午写总结报告""周五前交周报"）才是 plan。拿不准就当成让你做，不要记成日程。
+- 让你现在做的其他分析（"帮我看看这周忙不忙""帮我想想先做哪件"）→ actions 为空数组，直接在 reply 里根据【现有条目】（包括备注）做出来，可以用几行列表，show 填用到的条目。
 - 只是在问（"这周还有什么没做""这个月有什么安排""明天几点开会"）→ actions 为空数组：
   - show 填要给用户看的条目编号（数组，按时间先后），App 会按日期一条条列出来，日期、时间、标题都不用你在 reply 里重复。
   - reply 只写一两句总结（"这个月还有 12 件没做，下周一最满，有 6 件"），不要逐条罗列，不要出现 # 编号。
@@ -81,7 +87,7 @@ status（只对 plan 有意义，其余一律 confirmed）：
 - 同一件事说了好几遍只记一条，以最后说定的为准。
 - 不管哪一种，都要另外新增一条 idea 把内容记下来（这一条最重要，不能省）：
   - title：会议纪要写"某某会议纪要"（用纪要里的会议名或主题），聊天写"和某某聊天要点"，笔记写"某某笔记"；看不出就写"会议纪要"或"聊天要点"。
-  - note：整理后的纪要正文，分几行写，每行一个要点，用"- "开头：主题、主要讨论内容、结论和决定、各人的分工和截止时间、遗留问题。内容少就一到三行，内容多可以写十几行，但不超过 800 字；用原文里的说法，不要编。
+  - note：整理后的纪要正文，分几行写，每行一个要点，用"- "开头：主题、主要讨论内容、结论和决定、各人的分工和截止时间、遗留问题。篇幅跟着原文走：内容少就一到三行；长的纪要按议题分段（每段先写一行"【议题】"），把每个议题的讨论、数据、结论都写进去，可以写到三四千字。用原文里的说法，不要编。
   - date：内容里写了会议或聊天是哪天就填那天，没写就填今天。
 - 内容里的"明天""周五"按它发生的日期理解；看不出是哪天，就按今天算，并且 sure = false。
 - reply 用一句话说记下了什么、提炼了几件事。
@@ -196,7 +202,7 @@ function cleanActionCore(raw, ctx, today) {
   return null
 }
 
-async function chat(ai, messages, { json = false, maxTokens = 1200, temperature = 0.2 } = {}) {
+async function chat(ai, messages, { json = false, maxTokens = 1200, temperature = 0.2, timeoutMs = ai.timeoutMs } = {}) {
   const res = await fetch(`${ai.baseUrl}/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${ai.apiKey}` },
@@ -207,7 +213,7 @@ async function chat(ai, messages, { json = false, maxTokens = 1200, temperature 
       temperature,
       max_tokens: maxTokens,
     }),
-    signal: AbortSignal.timeout(ai.timeoutMs),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   const body = await res.json().catch(() => null)
   if (!res.ok || !body) throw new Error(`模型接口 ${res.status}：${body?.error?.message ?? '无响应'}`)
@@ -219,7 +225,7 @@ export async function aiParse(ai, input) {
   const data = parseJsonLoose(await chat(ai, [
     { role: 'system', content: SYSTEM_PROMPT },
     { role: 'user', content: buildUserMessage(input) },
-  ], { json: true, maxTokens: input.inputMode === 'chat' ? 4000 : 1500 }))
+  ], { json: true, maxTokens: input.inputMode === 'chat' ? 8000 : 1500, timeoutMs: input.inputMode === 'chat' ? Math.max(ai.timeoutMs, 180_000) : ai.timeoutMs }))
   const ctx = input.ctx ?? []
   const raw = Array.isArray(data.actions) ? data.actions : []
   const actions = raw.map((a) => cleanAction(a, ctx, input.today)).filter(Boolean)
@@ -228,9 +234,11 @@ export async function aiParse(ai, input) {
   const dropped = actions.length < raw.length
   // 回答里要展示的条目：编号换成真实 id，编的编号丢掉
   const show = [...new Set((Array.isArray(data.show) ? data.show : []).map((n) => ctx[Number(n) - 1]?.id).filter(Boolean))].slice(0, 60)
+  const summary = cleanSummarySpec(data.summary)
   return {
     show,
-    actions,
+    summary,
+    actions: summary ? [] : actions,
     understood: str(data.understood).slice(0, 200),
     // 编号是给模型用的，不该出现在给人看的话里
     reply: dropped && !actions.length ? '没找到你说的那条，换个说法试试？' : str(data.reply).replace(/#\d+\s*/g, '').slice(0, 600),
@@ -240,18 +248,71 @@ export async function aiParse(ai, input) {
   }
 }
 
-const REVIEW_PROMPT = `你是极简日历 DayPlan 的周回顾助手。根据用户这一周的日历条目，写一段周回顾。
-- 最多三小段，每段一两句：这周做成了什么（已做的事、打了勾的计划）；还有什么没做完（未完成的计划，问一句要不要挪到下周）；这周的想法里哪条值得再看一眼。
-- 说具体的事，用条目里的说法，语气像朋友聊天。不要空话、鸡汤、建议清单。
-- 某部分没有内容就整段省略。总共不超过 150 字。只输出正文，不要标题和 Markdown 符号。`
+/** 模型给的总结范围：日期不对、倒过来、超过一年都不要 */
+export function cleanSummarySpec(raw) {
+  if (!raw || typeof raw !== 'object' || !DATE_RE.test(raw.from) || !DATE_RE.test(raw.to) || raw.from > raw.to) return null
+  if (Date.parse(raw.to) - Date.parse(raw.from) > 400 * 86_400_000) return null
+  const topic = String(raw.topic ?? '').trim().slice(0, 40)
+  let keywords = (Array.isArray(raw.keywords) ? raw.keywords : []).map((k) => String(k).trim().slice(0, 20)).filter(Boolean).slice(0, 6)
+  if (topic && !keywords.length) keywords = topic.split(/[\s,，、]+/).filter(Boolean)
+  return { from: raw.from, to: raw.to, style: raw.style === 'report' ? 'report' : 'self', topic, keywords: topic ? keywords : [] }
+}
 
-export async function aiReview(ai, weekStart, items) {
-  const rows = [...items]
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99'))
-    .map(describe)
+const SUMMARY_MAX_ITEMS = 500
+const SUMMARY_BUDGET = 60_000 // 备注总字数：超了就把每条备注截短，长纪要也不会撑爆模型
+
+/** 总结要看的条目：范围内的（有主题时只要标题、备注、原文里提到关键词的），外加之后一周还没做的安排 */
+export function pickForSummary(items, { from, to, keywords = [] }) {
+  const kws = keywords.map((k) => k.toLowerCase())
+  const about = (i) => !kws.length || kws.some((k) => `${i.title}\n${i.note ?? ''}\n${i.original ?? ''}`.toLowerCase().includes(k))
+  const sort = (a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99')
+  const list = items.filter((i) => i.date >= from && i.date <= to && about(i)).sort(sort).slice(-SUMMARY_MAX_ITEMS)
+  const after = kws.length ? [] : items.filter((i) => i.date > to && i.date <= addDays(to, 7) && i.kind === 'plan' && !i.done).sort(sort).slice(0, 40)
+  return { list, after }
+}
+
+function summaryRow(i, cap, today) {
+  const when = i.time ? i.time + (i.endTime ? '-' + i.endTime : '') : '全天'
+  const state = i.kind === 'plan'
+    ? `计划·${i.done ? '已完成' : i.date < today ? '没做（已过期）' : '未完成'}${i.status === 'tentative' ? '·待定' : ''}`
+    : i.kind === 'wait' ? `等待别人·${i.done ? '已等到' : '还在等'}` : KIND_LABEL[i.kind]
+  const note = i.note ? `\n  备注：${i.note.length > cap ? i.note.slice(0, cap) + '…' : i.note}`.replace(/\n(?!  备注)/g, '\n  ') : ''
+  return `- ${i.date} ${WEEK[weekdayOf(i.date)]} ${when} ${state} ${i.title}${note}`
+}
+
+const SUMMARY_PROMPT = `你是极简日历 DayPlan 的总结助手。根据用户日历里的条目（含备注，备注里常有整理好的会议纪要）写总结。
+
+## 原则
+- 只根据条目写，不编造；人名、数字、说法照条目原样用。
+- 条目多时按项目、人或事情归类，同类合并，不要逐条流水账。没内容的部分整块省略。
+- 格式只用：**加粗小标题**、"- " 开头的列表，必要时用表格。不要用 # 标题，不要出现编号或 id。
+- 没有任何条目时，只说一句这段时间没有记录。
+
+## 写法
+- 【写法】给自己看：语气像朋友提醒，用"你"。按 **做成了** / **还没做完**（过期没做的点出来）/ **在等别人** / **纪要和想法要点**（会议里的结论、决定、数据）/ **接下来**（之后一周的安排里最要紧的几件，或者一两条下一步建议）来写。
+- 【写法】日报周报：要能直接复制发给领导或同事。第一行写标题（"周报（12月1日–12月7日）"，一天的写"日报（12月4日）"，一个月的写"月报（12月）"）。然后按 **本周完成** / **进行中** / **下周计划** / **需要协调**（日报用 今日完成 / 明日计划 / 需要协调）。语气正式简洁，不用"你"，省略私事、想法、和工作无关的；每条一行，写清做了什么、结果或进度。
+- 有【主题】时（跟进某件事、某个人）：按 **进展**（按时间几条关键节点）/ **说定了的** / **谁负责什么** / **还没落实** / **下一步** 来写；日报周报写法时也按这个结构但语气正式。
+
+## 改写
+- 有【上一版】和【这次的要求】时，在上一版基础上按要求改（"短一点""按项目分""加上数据""正式一点"），只输出改好的全文。`
+
+/** input：{ from, to, style, topic, today, ask, previous, instruction, list, after }，list / after 由 pickForSummary 得到 */
+export async function aiSummary(ai, { from, to, style, topic, today, ask = '', previous = '', instruction = '', list, after = [] }) {
+  let cap = 4000
+  while (cap > 80 && list.reduce((n, i) => n + Math.min((i.note ?? '').length, cap), 0) > SUMMARY_BUDGET) cap = Math.floor(cap / 2)
+  const msg = [
+    `【今天】${today} ${WEEK[weekdayOf(today)]}`,
+    `【范围】${from} 到 ${to}`,
+    `【写法】${style === 'report' ? '日报周报' : '给自己看'}`,
+    ...(topic ? [`【主题】${topic}`] : []),
+    ...(ask ? [`【用户的话】${ask}`] : []),
+    `【条目】（${list.length} 条）\n${list.map((i) => summaryRow(i, cap, today)).join('\n') || '（没有）'}`,
+    ...(after.length ? [`【之后一周的安排】\n${after.map((i) => summaryRow(i, 80, today)).join('\n')}`] : []),
+    ...(previous ? [`【上一版】\n${previous.slice(0, 8000)}`, `【这次的要求】${instruction}`] : []),
+  ].join('\n')
   const text = await chat(ai, [
-    { role: 'system', content: REVIEW_PROMPT },
-    { role: 'user', content: `【这一周】${weekStart} 到 ${addDays(weekStart, 6)}\n【条目】\n${rows.join('\n')}` },
-  ], { maxTokens: 600, temperature: 0.5 })
+    { role: 'system', content: SUMMARY_PROMPT },
+    { role: 'user', content: msg },
+  ], { maxTokens: 4000, temperature: 0.3, timeoutMs: Math.max(ai.timeoutMs, 120_000) })
   return text.trim()
 }
