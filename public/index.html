@@ -98,10 +98,15 @@
 
     /* 月份标题 */
     .head { display: flex; align-items: flex-end; justify-content: space-between; padding: 6px 4px 16px; }
-    .head-title { display: flex; align-items: baseline; gap: 8px; }
-    .head-title h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -.8px; }
-    .head-title span { color: var(--muted); font-size: 14px; }
-    .head-actions { display: flex; align-items: center; gap: 6px; }
+    /* 年份放在月份上面一小行：窄屏上按钮多，"12月 2026"并排会把"月"挤到第二行 */
+    .head { gap: 8px; }
+    .head-title { display: flex; flex-direction: column; flex: none; white-space: nowrap; }
+    .head-title h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -.8px; line-height: 1.1; }
+    .head-title span { order: -1; color: var(--muted); font-size: 13px; line-height: 1.4; }
+    .head-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .head-actions > * { flex: none; white-space: nowrap; }
+    @media (max-width: 370px) { .head-actions { gap: 4px; } }
+    @media (max-width: 340px) { .head-actions .icon-btn { width: 30px; } .head-actions .today-btn { padding: 0 7px; } }
     .icon-btn {
       width: 34px; height: 34px; border-radius: 11px;
       display: grid; place-items: center;
