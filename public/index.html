@@ -244,7 +244,8 @@
     .turn-toggle[hidden] { display: none; }
     .turn-result { margin-top: 4px; font-size: 14px; line-height: 1.55; color: var(--ink); white-space: pre-line; }
     .turn:not(.collapsed) .turn-result, .turn.collapsed #turnSteps { display: none; }
-    .turn #turnSteps { max-height: 30vh; overflow: auto; margin-top: 4px; }
+    .turn #turnSteps { position: relative; max-height: 30vh; overflow: auto; margin-top: 4px; }
+    .turn.is-answer #turnSteps { max-height: 48vh; }
     .turn-foot { display: flex; justify-content: flex-end; gap: 8px; }
     .turn-foot:not(:empty) { margin-top: 8px; }
     .turn-foot button { height: 32px; padding: 0 14px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--blue); background: var(--blue-soft); }
@@ -264,6 +265,14 @@
     .st small { margin-left: 6px; color: var(--muted); font-size: 11px; }
     .st p { margin: 2px 0 0; font-size: 13px; line-height: 1.55; color: var(--ink-2); white-space: pre-line; word-break: break-word; }
     .st.warn p { color: var(--red); }
+    .st .md { margin-top: 4px; font-size: 14px; line-height: 1.65; color: var(--ink); }
+    .md p { margin: 0 0 6px; }
+    .md ul, .md ol { margin: 0 0 6px; padding-left: 18px; }
+    .md li { margin: 2px 0; }
+    .md table { width: 100%; border-collapse: collapse; margin: 4px 0 8px; font-size: 13px; }
+    .md th, .md td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+    .md th { color: var(--muted); font-size: 12px; font-weight: 600; background: var(--surface-2); }
+    .md tr:last-child td { border-bottom: 0; }
     .proc { margin: -4px 0 12px; font-size: 13px; }
     .proc summary { color: var(--muted); cursor: pointer; }
     .proc .steps { margin-top: 6px; padding: 4px 12px; border-radius: 12px; background: var(--surface-2); }
@@ -279,6 +288,7 @@
     .h-turn:first-child { border-top: 0; padding-top: 0; }
     .h-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
     .h-said { margin: 4px 0 2px; font-size: 14px; font-weight: 600; line-height: 1.5; }
+    .h-copy { margin-top: 6px; height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--blue); background: var(--blue-soft); }
     .h-turn details summary { color: var(--muted); font-size: 12px; cursor: pointer; margin-top: 4px; }
     .h-turn .steps { margin-top: 4px; }
     details.full p { margin: 6px 0 0; }
@@ -898,7 +908,7 @@
       const diff = it ? Object.entries(a.patch).map(([k, v]) => fmtChange(k, it[k] ?? null, v)).join('，') : ''
       return `${past ? '已修改' : '修改'}${name}${diff ? '：' + diff : ''}`
     }
-    const intentOf = (acts, mode) => mode === 'chat' ? '导入聊天' : !acts.length ? '提问 / 没听懂'
+    const intentOf = (acts, mode) => mode === 'chat' ? '导入聊天' : !acts.length ? '回答'
       : [...new Set(acts.map((a) => ({ create: '新增', update: '修改', complete: '打勾', delete: '删除' })[a.op]))].join(' + ')
 
     const summary = (acts) => acts.length > 1 ? `已完成 ${acts.length} 项`
@@ -922,30 +932,76 @@
       const last = t.steps[t.steps.length - 1]
       if (last && last.label === label && (last.state === 'run' || last.state === 'wait')) {
         Object.assign(last, { detail, state, ms: last.state === 'run' && state !== 'run' ? Date.now() - last.t0 : last.ms })
-      } else t.steps.push({ label, detail, state, t0: Date.now(), ms: null })
+      } else t.steps.push({ label, detail, state, t0: Date.now(), ms: null, ...(label === '回答' ? { rich: true } : {}) })
       if (t === turn) renderTurn()
     }
     const stepsHtml = (steps) => steps.map((st) => `
       <li class="st ${esc(st.state)}"><i></i><div>
         <b>${esc(st.label)}</b>${st.ms != null && st.ms >= 100 ? `<small>${(st.ms / 1000).toFixed(1)} 秒</small>` : ''}
-        ${st.detail ? `<p>${esc(st.detail)}</p>` : ''}
+        ${st.detail ? (st.rich || st.label === '回答' ? `<div class="md">${mdLite(st.detail)}</div>` : `<p>${esc(st.detail)}</p>`) : ''}
       </div></li>`).join('')
+
+    // ---------- 回答的排版和复制：模型常用 Markdown 表格、列表回答，这里只认这几种，先转义再排版 ----------
+    const isRow = (l) => /^\s*\|.*\|\s*$/.test(l)
+    const isSep = (l) => /^\s*\|?[\s:|-]+\|?\s*$/.test(l) && l.includes('-')
+    const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())
+    const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    function mdLite(text) {
+      const lines = String(text).split('\n'), out = []
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i]
+        if (isRow(l)) {
+          const rows = []
+          while (i < lines.length && (isRow(lines[i]) || isSep(lines[i]))) { if (!isSep(lines[i])) rows.push(cells(lines[i])); i++ }
+          i--
+          const [head, ...body] = rows
+          out.push(`<table>${body.length ? `<thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead>` : ''}<tbody>${(body.length ? body : [head]).map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`)
+        } else if (/^\s*([-*•]|\d+[.、])\s+/.test(l)) {
+          const ordered = /^\s*\d/.test(l), items = []
+          while (i < lines.length && /^\s*([-*•]|\d+[.、])\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*([-*•]|\d+[.、])\s+/, ''))
+          i--
+          out.push(`<${ordered ? 'ol' : 'ul'}>${items.map((x) => `<li>${inline(x)}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`)
+        } else if (l.trim()) out.push(`<p>${inline(l)}</p>`)
+      }
+      return out.join('')
+    }
+    /** 复制成纯文本：表格一行一条，适合直接粘到微信 */
+    function mdPlain(text) {
+      return String(text).split('\n').filter((l) => !isSep(l))
+        .map((l) => isRow(l) ? cells(l).filter(Boolean).join(' · ') : l.replace(/^\s*[-*•]\s+/, '· '))
+        .join('\n').replace(/\*\*(.+?)\*\*/g, '$1').trim()
+    }
+    async function copyText(text) {
+      try { await navigator.clipboard.writeText(text) } catch (_) {
+        // 微信内置浏览器等不给剪贴板接口：退回老办法
+        const ta = document.createElement('textarea')
+        ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0'
+        document.body.appendChild(ta); ta.select()
+        try { document.execCommand('copy') } catch (_) {}
+        ta.remove()
+      }
+      toast('已复制')
+    }
 
     function renderTurn() {
       const el = $('#turn')
-      el.hidden = !turn
-      document.body.classList.toggle('has-turn', !!turn)
-      if (!turn) return
+      const show = !!turn && !turn.quiet
+      el.hidden = !show
+      document.body.classList.toggle('has-turn', show)
+      if (!show) return
       // 每一步都展开给你看；处理完可以点"收起"只留结果
       const collapsed = !!turn.collapsed
       el.classList.toggle('collapsed', collapsed)
+      el.classList.toggle('is-answer', turn.outcome === 'answer')
       $('#turnMode').textContent = `${MODE[turn.mode]}${turn.intent ? ' · ' + turn.intent : ''}`
       $('#turnToggle').hidden = !turn.outcome
       $('#turnToggle').textContent = collapsed ? `过程（${turn.steps.length} 步）▾` : '收起 ▴'
-      $('#turnResult').textContent = turn.result || turn.steps[turn.steps.length - 1]?.detail || ''
+      $('#turnResult').textContent = mdPlain(turn.result || turn.steps[turn.steps.length - 1]?.detail || '')
       $('#turnSteps').innerHTML = stepsHtml(turn.steps)
       $('#turnFoot').innerHTML = turn.foot.map((b, i) => `<button data-foot="${i}">${esc(b.label)}</button>`).join('')
-      $('#turnSteps').scrollTop = 1e6
+      // 滚到最新一步的开头（回答很长时从头开始读）
+      const last = $('#turnSteps').lastElementChild
+      if (last) $('#turnSteps').scrollTop = last.offsetTop
     }
     $('#turnFoot').onclick = (e) => { const b = e.target.closest('[data-foot]'); if (b) turn?.foot[b.dataset.foot]?.run() }
     $('#turnClose').onclick = () => { turn = null; renderTurn() }
@@ -1007,14 +1063,18 @@
       const acts = r.actions.filter((a) => a.op === 'create' || items.some((i) => i.id === a.id))
       t.intent = intentOf(r.actions, inputMode)
       t.understood = r.understood || ''
-      step(t, '理解意图', r.local ? '没配 AI 或 AI 出错，改用本地规则（只能新增）' : `${t.intent}${r.understood ? '：' + r.understood : ''}`)
+      step(t, '理解意图', r.local ? '没配 AI 或 AI 出错，改用本地规则（只能新增）'
+        : !r.actions.length ? r.understood || '没有要改的，直接回答' : `${t.intent}${r.understood ? '：' + r.understood : ''}`)
 
       if (!acts.length) {
         if (r.actions.length) { step(t, '对照日程', '要改的那条已经不在了', 'warn'); return endTurn(t, 'failed') }
         const answer = r.reply || '没听懂，换个说法试试？'
         step(t, '回答', answer)
         // 模型当成提问了，其实是要记一笔：交给本地规则，进确认卡片（会记成"改过"）
-        return endTurn(t, 'answer', answer, [{ label: '记成一条', run: () => showReview([{ op: 'create', item: localParse(text) }], text, { parseId: r.parseId }, [], t) }])
+        return endTurn(t, 'answer', answer, [
+          { label: '复制', run: () => copyText(mdPlain(answer)) },
+          { label: '记成一条', run: () => showReview([{ op: 'create', item: localParse(text) }], text, { parseId: r.parseId }, [], t) },
+        ])
       }
       step(t, acts.some((a) => a.op !== 'create') ? '对照日程' : '整理', acts.map((a) => describeAct(a) + (a.why ? `（${a.why}）` : '')).join('\n'))
 
@@ -1314,11 +1374,16 @@
       open('#historySheet')
       try {
         const { turns } = await api('/api/turns?limit=50', null, 'GET')
+        $('#historyBody').onclick = (e) => {
+          const b = e.target.closest('[data-copy]'), t = b && turns.find((x) => x.id === b.dataset.copy)
+          if (t) copyText(mdPlain(t.result))
+        }
         $('#historyBody').innerHTML = turns.length ? turns.map((t) => `
           <div class="h-turn">
             <div class="h-meta"><span>${esc(fmtAt(t.at))} · ${esc(MODE[t.mode] || '')}${t.intent ? ' · ' + esc(t.intent) : ''}</span><span>${esc(OUTCOME[t.outcome] || '')}</span></div>
             <div class="h-said">「${esc(t.text.length > 80 ? t.text.slice(0, 80) + '…' : t.text)}」</div>
-            ${t.result ? `<div class="hist-said">${esc(t.result)}</div>` : ''}
+            ${t.result ? `<div class="hist-said">${esc(mdPlain(t.result).slice(0, 200))}</div>` : ''}
+            ${t.outcome === 'answer' ? `<button class="h-copy" data-copy="${esc(t.id)}">复制回答</button>` : ''}
             <details><summary>处理过程（${t.steps.length} 步）</summary><ol class="steps">${stepsHtml(t.steps)}</ol></details>
           </div>`).join('') : '<div class="empty">还没有对话<br>点一下麦克风说一句试试</div>'
       } catch (e) {
@@ -1518,16 +1583,20 @@
         return
       }
       setPhase('recognizing', '识别中…')
+      // 识别语音时只在麦克风下面显示"识别中…"，听清了再弹出处理过程
       const t = startTurn('voice')
+      t.quiet = true
       step(t, '听', '识别语音…', 'run')
       try {
         const samples = await r.stop()
         const { text } = await api('/api/speech', { audio: toWavBase64(samples) })
-        if (!text) return step(t, '听', '没听清，请再说一遍', 'warn')
+        if (!text) { turn = null; renderTurn(); return toast('没听清，请再说一遍') }
         step(t, '听', `「${text}」`)
+        t.quiet = false
         await handleText(text, 'voice', t)
       } catch (e) {
-        step(t, '听', e.message || '语音识别失败', 'warn')
+        if (t.quiet) { turn = null; renderTurn() }
+        toast(e.message || '语音识别失败')
       } finally {
         setPhase('idle')
       }
