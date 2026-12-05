@@ -367,7 +367,8 @@ async function handle(req, res) {
   if (!path.startsWith(PUBLIC)) throw new HttpError(403, 'forbidden')
   try {
     const file = await readFile(path)
-    res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'application/octet-stream' })
+    // 页面不让浏览器缓存（微信内置浏览器缓存很凶），重新部署后打开就是新版
+    res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'application/octet-stream', ...(extname(path) === '.html' ? { 'cache-control': 'no-cache' } : {}) })
     res.end(file)
   } catch {
     res.writeHead(404).end('not found')
