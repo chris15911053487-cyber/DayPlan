@@ -18,9 +18,12 @@
 - **助手**（日历下方，网页里提醒，不推送）：时间冲突、两小时内开始的、等别人的事到日子了、三天内还没定的、晚上 8 点后今天没做完的、前 7 天过期的、周日 / 周一的周回顾（AI 写的）。每条有按钮直接处理，点"算了"当天不再提。
 - 没配 AI 时用本地规则解析（今天/明天/后天/周几/下周几、几点几分、上午下午），只能新增。
 - 计划可以打勾完成；点条目看原话、删除。月历左右滑动翻月。
-- 日程存在服务器上（`/app/data/items.json`，Docker 卷 `dayplan_data`），手机和电脑看到同一份；回到页面、每分钟自动刷新。浏览器只缓存上次的内容。
-
-> ⚠️ **没有登录和密码**：拿到网址的人都能查看、修改、删除日程，也会用掉你的百度语音和 AI 额度。服务端限制了最多 10000 条，防止磁盘被写满。
+- **按用户登录**：开放注册，用户名 + 密码。每个人的日程、对话记录各自分开，同一账号在手机和电脑上看到同一份；回到页面、每分钟自动刷新。浏览器只缓存上次的内容（按账号分开，退出登录时清掉）。右上角人像按钮看当前账号、退出登录。
+  - 没登录时除了 `/api/status`，接口一律返回 401：语音识别和 AI 也只给登录的人用。
+  - 密码用 scrypt 加盐哈希存；登录后发一个随机令牌放在 HttpOnly cookie 里（60 天），服务端只存令牌的哈希。经过 Caddy（HTTPS）时 cookie 带 Secure。
+  - 防滥用：同一 IP 15 分钟内输错 10 次密码就先锁 15 分钟，1 小时内最多注册 5 个；总共最多 1000 个用户，每人最多 10000 条。
+  - 加账号功能之前的日程（`data/items.json`、`data/turns.json`）没有主人，不会迁移给任何人，也不再显示；文件还留在卷里。
+- 数据都在服务器的 `/app/data`（Docker 卷 `dayplan_data`）：`users.json` 账号，`sessions.json` 登录状态，`u/<用户 id>/items.json`、`turns.json` 每人的日程和对话记录。
 
 语音做法移植自 `~/Documents/AI/Claude/DayMate`（`apps/web/src/voice/recorder.ts`、`useHoldToTalk.tsx`、`apps/server/src/asr/baidu.ts`、`modules/assistant/prompt.ts`）。
 
@@ -35,6 +38,7 @@
 | 文件 | 作用 |
 |---|---|
 | `server.mjs` | 后端：静态页面、日程增删改、百度语音和 AI 代理（零依赖） |
+| `auth.mjs` | 账号：注册、登录、退出、登录状态 |
 | `ai.mjs` | 和模型打交道：提示词、挑哪些现有条目发给模型、把模型的操作转成真实 id、周回顾 |
 | `config.mjs` | 读 `.env` |
 | `eval.mjs`、`eval/cases.jsonl` | 评测：改提示词、换模型前跑一遍，见下面"评测" |
@@ -101,13 +105,13 @@
 
 **更新代码**：`git pull && docker compose up -d --build`（日程在卷里，不会丢）。
 
-**备份日程**：
+**备份**（账号和所有人的日程都在 data 目录里）：
 
 ```bash
-docker compose cp app:/app/data/items.json ./items-$(date +%F).json
+docker compose cp app:/app/data ./data-$(date +%F)
 ```
 
-**解析记录**：每次 AI 解析的原话、发给模型的条目、模型的输出，以及你最后怎么处理的（直接执行 / 确认 / 改过再保存 / 取消 / 撤销），追加在 `/app/data/parse-log.jsonl`，超过 20MB 就不再记。里面有你说过的原话；不想留，`.env` 里设 `PARSE_LOG=off`。拿到本机跑评测：
+**解析记录**：每次 AI 解析的用户 id、原话、发给模型的条目、模型的输出，以及你最后怎么处理的（直接执行 / 确认 / 改过再保存 / 取消 / 撤销），追加在 `/app/data/parse-log.jsonl`，超过 20MB 就不再记。里面有你说过的原话；不想留，`.env` 里设 `PARSE_LOG=off`。拿到本机跑评测：
 
 ```bash
 docker compose cp app:/app/data/parse-log.jsonl ./data/parse-log.jsonl

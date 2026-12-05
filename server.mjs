@@ -4,12 +4,13 @@
 // 配置在 config.mjs，和模型打交道的部分在 ai.mjs（eval.mjs 也用）。
 
 import { createServer } from 'node:http'
-import { appendFile, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { extname, join, normalize } from 'node:path'
 import { ROOT, cfg } from './config.mjs'
 import { DATE_RE, TIME_RE, addDays, aiParse, aiReview, buildContext, cleanItem, weekdayOf } from './ai.mjs'
+import { createAuth, ipOf, makeSaver, sessionCookie, tokenOf } from './auth.mjs'
 
 const PUBLIC = join(ROOT, 'public')
 const asrEnabled = !!(cfg.asr.apiKey && cfg.asr.secretKey)
@@ -22,48 +23,30 @@ class HttpError extends Error {
   }
 }
 
-// ---- 日程存储：所有设备共用一个 JSON 文件（数据量小，全量放内存，改动后整体落盘）----
-// 没有账号：拿到网址的人都能读写，所以限制条数，防止把磁盘写满
+// ---- 日程存储：每个用户一个目录（data/u/<用户 id>/），里面一个 JSON 文件，所有设备共用 ----
+// 数据量小：用到哪个用户就把他的数据全量读进内存，改动后整体落盘
+// 开放注册：每人限制条数，防止把磁盘写满
 const MAX_ITEMS = 10_000
-const dataFile = join(cfg.dataDir, 'items.json')
-let items = []
-
-// 对话记录：每说一句话的处理过程（听到什么、理解成什么、找到哪条、结果），最近 300 句
+// 对话记录：每说一句话的处理过程（听到什么、理解成什么、找到哪条、结果），每人最近 300 句
 const MAX_TURNS = 300
-const turnsFile = join(cfg.dataDir, 'turns.json')
-let turns = []
+const stores = new Map()
 
-async function loadItems() {
-  await mkdir(cfg.dataDir, { recursive: true })
-  if (existsSync(dataFile)) {
-    const data = JSON.parse(await readFile(dataFile, 'utf8'))
-    items = Array.isArray(data.items) ? data.items : []
-  }
-  if (existsSync(turnsFile)) {
-    const data = JSON.parse(await readFile(turnsFile, 'utf8'))
-    turns = Array.isArray(data.turns) ? data.turns : []
-  }
+/** 一个用户的日程和对话记录；同一用户并发请求共用同一次读取 */
+function storeOf(uid) {
+  if (!stores.has(uid)) stores.set(uid, (async () => {
+    const dir = join(cfg.dataDir, 'u', uid)
+    await mkdir(dir, { recursive: true })
+    const readList = async (file, key) => existsSync(file) ? (JSON.parse(await readFile(file, 'utf8'))[key] ?? []) : []
+    const st = {
+      items: await readList(join(dir, 'items.json'), 'items'),
+      turns: await readList(join(dir, 'turns.json'), 'turns'),
+    }
+    st.saveItems = makeSaver(join(dir, 'items.json'), () => ({ items: st.items }))
+    st.saveTurns = makeSaver(join(dir, 'turns.json'), () => ({ turns: st.turns }))
+    return st
+  })().catch((err) => { stores.delete(uid); throw err }))
+  return stores.get(uid)
 }
-
-/** 先写临时文件再改名，写到一半断电也不会留下坏文件；连续改动合并成一次写 */
-function makeSaver(file, snapshot) {
-  let dirty = false, writing = null
-  return function save() {
-    dirty = true
-    if (writing) return writing
-    writing = (async () => {
-      while (dirty) {
-        dirty = false
-        const tmp = file + '.tmp'
-        await writeFile(tmp, JSON.stringify(snapshot()))
-        await rename(tmp, file)
-      }
-    })().finally(() => { writing = null })
-    return writing
-  }
-}
-const saveItems = makeSaver(dataFile, () => ({ items }))
-const saveTurns = makeSaver(turnsFile, () => ({ turns }))
 
 const ID_RE = /^[\w-]{8,64}$/
 
@@ -209,8 +192,10 @@ function cleanFinal(list) {
   }).filter(Boolean)
 }
 
-// ---- 周回顾：同一周的条目没变就用上次生成的 ----
+// ---- 周回顾：同一用户同一周的条目没变就用上次生成的 ----
 const reviews = new Map()
+
+const auth = await createAuth(cfg.dataDir, HttpError)
 
 // ---- HTTP ----
 async function readJson(req, limit) {
@@ -228,8 +213,8 @@ async function readJson(req, limit) {
   }
 }
 
-function send(res, status, body) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+function send(res, status, body, headers = {}) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers })
   res.end(JSON.stringify(body))
 }
 
@@ -239,6 +224,23 @@ async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost')
 
   if (url.pathname === '/api/status') return send(res, 200, { asr: asrEnabled, ai: aiEnabled })
+
+  // ---- 账号：注册、登录、退出、我是谁 ----
+  if ((url.pathname === '/api/register' || url.pathname === '/api/login') && req.method === 'POST') {
+    const body = await readJson(req, 4 * 1024)
+    const { user, token } = await auth[url.pathname === '/api/register' ? 'register' : 'login'](body, ipOf(req))
+    return send(res, 200, { user }, { 'set-cookie': sessionCookie(req, token) })
+  }
+  if (url.pathname === '/api/logout' && req.method === 'POST') {
+    await auth.logout(tokenOf(req))
+    return send(res, 200, { ok: true }, { 'set-cookie': sessionCookie(req, null) })
+  }
+
+  // 下面的接口都要登录：日程、对话记录各人一份；语音和 AI 会花钱，也不给没登录的人用
+  const user = url.pathname.startsWith('/api/') ? auth.userOf(tokenOf(req)) : null
+  if (url.pathname.startsWith('/api/') && !user) throw new HttpError(401, '请先登录')
+  if (url.pathname === '/api/me') return send(res, 200, { user })
+  const st = user && /^\/api\/(parse|turns|review|items)\b/.test(url.pathname) ? await storeOf(user.id) : null
 
   if (url.pathname === '/api/speech' && req.method === 'POST') {
     if (!asrEnabled) throw new HttpError(503, '语音识别还没配置，先打字吧')
@@ -267,7 +269,7 @@ async function handle(req, res) {
     const input = {
       text, today, time,
       inputMode,
-      ctx: buildContext(items, today, prevIds),
+      ctx: buildContext(st.items, today, prevIds),
       prevText: String(body.prevText ?? '').trim().slice(0, 500),
     }
     let output
@@ -278,7 +280,7 @@ async function handle(req, res) {
       throw new HttpError(502, 'AI 解析失败')
     }
     const parseId = randomUUID()
-    logParse({ type: 'parse', id: parseId, model: cfg.ai.model, input, output })
+    logParse({ type: 'parse', id: parseId, uid: user.id, model: cfg.ai.model, input, output })
     return send(res, 200, { ...output, parseId })
   }
 
@@ -286,22 +288,22 @@ async function handle(req, res) {
   if (fb && req.method === 'POST') {
     const body = await readJson(req, 64 * 1024)
     if (!OUTCOMES.includes(body.outcome)) throw new HttpError(400, '请求格式不对')
-    logParse({ type: 'feedback', id: fb[1], outcome: body.outcome, final: cleanFinal(body.final) })
+    logParse({ type: 'feedback', id: fb[1], uid: user.id, outcome: body.outcome, final: cleanFinal(body.final) })
     return send(res, 200, { ok: true })
   }
 
   if (url.pathname === '/api/turns') {
     if (req.method === 'GET') {
       const limit = Math.min(Number(url.searchParams.get('limit')) || 50, MAX_TURNS)
-      return send(res, 200, { turns: turns.slice(-limit).reverse() })
+      return send(res, 200, { turns: st.turns.slice(-limit).reverse() })
     }
     if (req.method === 'POST') {
       // 同一句话先存一次，撤销后再存一次：按 id 覆盖
       const turn = cleanTurn(await readJson(req, 32 * 1024))
-      const idx = turns.findIndex((t) => t.id === turn.id)
-      if (idx >= 0) turns[idx] = turn
-      else turns = [...turns, turn].slice(-MAX_TURNS)
-      await saveTurns()
+      const idx = st.turns.findIndex((t) => t.id === turn.id)
+      if (idx >= 0) st.turns[idx] = turn
+      else st.turns = [...st.turns, turn].slice(-MAX_TURNS)
+      await st.saveTurns()
       return send(res, 200, { ok: true })
     }
   }
@@ -312,14 +314,15 @@ async function handle(req, res) {
     const week = String(body.weekStart ?? '')
     if (!DATE_RE.test(week) || weekdayOf(week) !== 1) throw new HttpError(400, '请求格式不对')
     const end = addDays(week, 6)
-    const list = items.filter((i) => i.date >= week && i.date <= end)
+    const list = st.items.filter((i) => i.date >= week && i.date <= end)
     if (!list.length) throw new HttpError(400, '这周还没有记录')
     const sig = list.map((i) => `${i.id}:${i.updatedAt}`).sort().join()
-    const hit = reviews.get(week)
+    const hit = reviews.get(`${user.id}:${week}`)
     if (hit?.sig === sig) return send(res, 200, { text: hit.text })
     try {
       const text = await aiReview(cfg.ai, week, list)
-      reviews.set(week, { sig, text })
+      reviews.set(`${user.id}:${week}`, { sig, text })
+      if (reviews.size > 2000) reviews.delete(reviews.keys().next().value)
       return send(res, 200, { text })
     } catch (err) {
       console.error('[review]', err.message)
@@ -329,36 +332,36 @@ async function handle(req, res) {
 
   // 日程：GET 全部；POST 新增若干条；PATCH / DELETE 单条
   if (url.pathname === '/api/items') {
-    if (req.method === 'GET') return send(res, 200, { items })
+    if (req.method === 'GET') return send(res, 200, { items: st.items })
     if (req.method === 'POST') {
       const body = await readJson(req, 256 * 1024)
       const incoming = Array.isArray(body.items) ? body.items : []
       if (!incoming.length) throw new HttpError(400, '没有要保存的内容')
-      if (items.length + incoming.length > MAX_ITEMS) throw new HttpError(507, '条目太多了，先删掉一些旧的')
-      const known = new Set(items.map((i) => i.id))
+      if (st.items.length + incoming.length > MAX_ITEMS) throw new HttpError(507, '条目太多了，先删掉一些旧的')
+      const known = new Set(st.items.map((i) => i.id))
       // 同一个 id 再传一次（重试、旧数据迁移）就跳过，不重复保存
       const added = incoming
         .filter((raw) => raw && ID_RE.test(raw.id) && !known.has(raw.id))
         .map((raw) => cleanStored(raw, null, body.via ?? { mode: raw.original ? 'text' : 'manual', text: raw.original }))
-      items.push(...added)
-      await saveItems()
+      st.items.push(...added)
+      await st.saveItems()
       return send(res, 200, { items: added })
     }
   }
   const one = url.pathname.match(/^\/api\/items\/([\w-]{8,64})$/)
   if (one && (req.method === 'PATCH' || req.method === 'DELETE')) {
-    const idx = items.findIndex((i) => i.id === one[1])
+    const idx = st.items.findIndex((i) => i.id === one[1])
     if (idx < 0) throw new HttpError(404, '这条已经不在了')
     if (req.method === 'DELETE') {
-      items.splice(idx, 1)
-      await saveItems()
+      st.items.splice(idx, 1)
+      await st.saveItems()
       return send(res, 200, { ok: true })
     }
     const body = await readJson(req, 64 * 1024)
     const { via, ...patch } = body
-    items[idx] = cleanStored(patch, items[idx], via)
-    await saveItems()
-    return send(res, 200, { item: items[idx] })
+    st.items[idx] = cleanStored(patch, st.items[idx], via)
+    await st.saveItems()
+    return send(res, 200, { item: st.items[idx] })
   }
 
   if (url.pathname.startsWith('/api/')) throw new HttpError(404, '没有这个接口')
@@ -376,8 +379,6 @@ async function handle(req, res) {
   }
 }
 
-// 数据文件读不出来就直接退出，不能用空数据覆盖掉它
-await loadItems()
 
 createServer((req, res) => {
   handle(req, res).catch((err) => {
@@ -386,7 +387,7 @@ createServer((req, res) => {
   })
 }).listen(cfg.port, () => {
   console.log(`DayPlan → http://localhost:${cfg.port}`)
-  console.log(`  数据：${dataFile}（${items.length} 条）`)
+  console.log(`  数据：${cfg.dataDir}（${auth.userCount()} 个用户）`)
   console.log(`  语音识别：${asrEnabled ? '百度' + (cfg.asr.pro ? '极速版' : '标准版') : '未配置（只能打字）'}`)
   console.log(`  AI 解析：${aiEnabled ? cfg.ai.model : '未配置（本地规则解析）'}`)
   console.log(`  解析记录：${cfg.parseLog ? logFile : '已关闭（PARSE_LOG=off）'}`)

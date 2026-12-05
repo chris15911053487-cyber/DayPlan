@@ -402,6 +402,23 @@
     .btn.ghost { color: var(--ink-2); background: var(--surface-2); }
     .btn.danger { color: var(--red); background: var(--surface-2); }
 
+    /* 登录 / 注册：盖住整个页面 */
+    .auth { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: var(--bg); }
+    .auth[hidden] { display: none; }
+    .auth-card { width: min(100%, 360px); background: var(--surface); border-radius: 24px; box-shadow: var(--shadow); padding: 26px 20px 20px; }
+    .auth-card h2 { margin: 0 0 4px; font-size: 24px; letter-spacing: -.5px; }
+    .auth-card p { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
+    .auth-card input {
+      display: block; width: 100%; height: 46px; margin-bottom: 10px;
+      border: 0; outline: 0; border-radius: 14px; padding: 0 14px;
+      background: var(--surface-2); font-size: 15px;
+    }
+    .auth-card input::placeholder { color: var(--muted); }
+    .auth-err { min-height: 18px; color: var(--red); font-size: 13px; margin: 2px 0 0; }
+    .auth-card .actions { margin-top: 8px; }
+    .auth-switch { display: block; margin: 14px auto 0; color: var(--blue); font-size: 13px; }
+    .account-name { font-size: 15px; color: var(--ink); margin: 0 0 4px; }
+
     .detail-meta { color: var(--muted); font-size: 13px; margin: -6px 0 14px; }
     .detail-block { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
     .detail-block h4 { margin: 0 0 6px; color: var(--muted); font-size: 11px; font-weight: 600; }
@@ -437,6 +454,9 @@
       <div class="head-actions">
         <button class="icon-btn" id="historyBtn" aria-label="对话记录">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="icon-btn" id="accountBtn" aria-label="账号">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8" stroke="currentColor" stroke-width="1.8"/><path d="M4.8 20c.9-3.6 3.8-5.5 7.2-5.5s6.3 1.9 7.2 5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </button>
         <button class="today-btn" id="todayBtn">今天</button>
         <button class="icon-btn" id="prevBtn" aria-label="上个月">‹</button>
@@ -564,6 +584,28 @@
     </div>
   </div>
 
+  <!-- 账号 -->
+  <div class="backdrop" id="accountSheet">
+    <div class="sheet">
+      <div class="sheet-head"><h3>账号</h3><button class="close" data-close aria-label="关闭">×</button></div>
+      <p class="account-name" id="accountName"></p>
+      <div class="actions"><button class="btn danger" id="logoutBtn">退出登录</button></div>
+    </div>
+  </div>
+
+  <!-- 登录 / 注册 -->
+  <section class="auth" id="auth" hidden>
+    <form class="auth-card" id="authForm">
+      <h2 id="authTitle">登录</h2>
+      <p>DayPlan · 每个人的日程各自分开</p>
+      <input id="authName" name="username" autocomplete="username" placeholder="用户名" maxlength="20" required />
+      <input id="authPass" name="password" type="password" autocomplete="current-password" placeholder="密码（至少 6 位）" maxlength="200" required />
+      <div class="auth-err" id="authErr"></div>
+      <div class="actions"><button class="btn primary" id="authSubmit">登录</button></div>
+      <button type="button" class="auth-switch" id="authSwitch">没有账号？注册一个</button>
+    </form>
+  </section>
+
   <div class="toast" id="toast"></div>
 
   <script>
@@ -596,15 +638,18 @@
     }
 
     // ---------- 数据：以服务器为准，本地只做缓存（打开时先显示上次的内容）----------
-    const CACHE = 'dayplan.cache'
+    // 缓存按用户分开（同一台设备换账号不会串）；登录前没有用户，什么都不显示
     const LEGACY = 'dayplan.items' // 旧版只存在本机，第一次连上服务器时上传
+    let me = null                  // { id, name }
     let items = []
-    try { items = JSON.parse(localStorage.getItem(CACHE) || '[]') } catch (_) {}
-    if (!Array.isArray(items)) items = []
-    const cache = () => { try { localStorage.setItem(CACHE, JSON.stringify(items)) } catch (_) {} }
+    const cacheKey = () => `dayplan.cache.${me.id}`
+    const cache = () => { if (me) try { localStorage.setItem(cacheKey(), JSON.stringify(items)) } catch (_) {} }
+    // 有账号之前的缓存没有主人，不再显示
+    try { localStorage.removeItem('dayplan.cache') } catch (_) {}
 
     let offlineWarned = false
     async function sync() {
+      if (!me) return
       try {
         let legacy = []
         try { legacy = JSON.parse(localStorage.getItem(LEGACY) || '[]') } catch (_) {}
@@ -616,6 +661,7 @@
         offlineWarned = false
         cache(); render()
       } catch (e) {
+        if (e.status === 401) return
         if (!offlineWarned) toast('连不上服务器，显示的是上次的内容')
         offlineWarned = true
       }
@@ -843,8 +889,59 @@
     async function api(path, body, method = 'POST') {
       const res = await fetch(path, body ? { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : { method })
       const json = await res.json().catch(() => ({}))
+      if (res.status === 401 && me) showAuth() // 登录过期或在别处退出了
       if (!res.ok) throw Object.assign(new Error(json.error || `请求失败（${res.status}）`), { status: res.status })
       return json
+    }
+
+    // ---------- 账号：登录 / 注册 / 退出 ----------
+    let signup = false
+    function showAuth() {
+      me = null
+      document.querySelectorAll('.backdrop.show').forEach((el) => el.classList.remove('show'))
+      $('#auth').hidden = false
+      $('#authErr').textContent = ''
+      $('#authName').focus()
+    }
+    function signedIn(user) {
+      me = user
+      $('#auth').hidden = true
+      $('#authPass').value = ''
+      items = []
+      try { items = JSON.parse(localStorage.getItem(cacheKey()) || '[]') } catch (_) {}
+      if (!Array.isArray(items)) items = []
+      render()
+      sync()
+    }
+    function setSignup(on) {
+      signup = on
+      $('#authTitle').textContent = $('#authSubmit').textContent = on ? '注册' : '登录'
+      $('#authSwitch').textContent = on ? '已有账号？去登录' : '没有账号？注册一个'
+      $('#authPass').autocomplete = on ? 'new-password' : 'current-password'
+      $('#authErr').textContent = ''
+    }
+    $('#authSwitch').onclick = () => setSignup(!signup)
+    $('#authForm').onsubmit = async (e) => {
+      e.preventDefault()
+      const btn = $('#authSubmit')
+      btn.disabled = true
+      try {
+        const { user } = await api(signup ? '/api/register' : '/api/login', { name: $('#authName').value.trim(), password: $('#authPass').value })
+        signedIn(user)
+      } catch (err) {
+        $('#authErr').textContent = err.message
+      } finally {
+        btn.disabled = false
+      }
+    }
+    $('#accountBtn').onclick = () => {
+      $('#accountName').textContent = me ? `当前账号：${me.name}` : ''
+      open('#accountSheet')
+    }
+    $('#logoutBtn').onclick = async () => {
+      try { await api('/api/logout', {}) } catch (_) {}
+      try { localStorage.removeItem(cacheKey()) } catch (_) {}
+      location.reload()
     }
 
     // ---------- 解析：AI 优先，失败退回本地规则；用户说的话不能丢 ----------
@@ -1397,9 +1494,9 @@
     })
 
     // ---------- 助手：网页里的提醒（冲突、快开始了、该等到的、还没定的、没做完的、周回顾）。点"算了"当天不再提 ----------
-    const NUDGED = 'dayplan.nudged'
-    const nudgedKeys = () => { try { return JSON.parse(localStorage.getItem(NUDGED) || '[]') } catch (_) { return [] } }
-    const dismissNudge = (key) => { try { localStorage.setItem(NUDGED, JSON.stringify([...nudgedKeys(), key].slice(-60))) } catch (_) {} }
+    const NUDGED = () => `dayplan.nudged.${me?.id}`
+    const nudgedKeys = () => { try { return JSON.parse(localStorage.getItem(NUDGED()) || '[]') } catch (_) { return [] } }
+    const dismissNudge = (key) => { try { localStorage.setItem(NUDGED(), JSON.stringify([...nudgedKeys(), key].slice(-60))) } catch (_) {} }
     const mondayOf = (k) => addDays(k, -((fromKey(k).getDay() + 6) % 7))
     const move = (list, date, label) => run(list.map((i) => ({ op: 'update', id: i.id, patch: { date } })), { message: `已把 ${list.length} 件挪到${label}` })
     const goDay = (date) => { selected = date; view = 'day'; const d = fromKey(date); month = new Date(d.getFullYear(), d.getMonth(), 1); render() }
@@ -1751,7 +1848,10 @@
     setInterval(() => { if (todayKey() !== lastToday) { lastToday = todayKey(); render() } }, 60000)
 
     render()
-    sync()
+    api('/api/me', null, 'GET').then(({ user }) => signedIn(user)).catch((e) => {
+      showAuth()
+      if (e.status !== 401) $('#authErr').textContent = '连不上服务器，稍后刷新再试'
+    })
   })()
   </script>
 </body>
