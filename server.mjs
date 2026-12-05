@@ -267,6 +267,10 @@ async function handle(req, res) {
     const { user, token } = await auth[url.pathname === '/api/register' ? 'register' : 'login'](body, ipOf(req))
     return send(res, 200, { user }, { 'set-cookie': sessionCookie(req, token) })
   }
+  if (url.pathname === '/api/guest' && req.method === 'POST') {
+    const { user, token } = await auth.guest(ipOf(req))
+    return send(res, 200, { user }, { 'set-cookie': sessionCookie(req, token) })
+  }
   if (url.pathname === '/api/logout' && req.method === 'POST') {
     await auth.logout(tokenOf(req))
     return send(res, 200, { ok: true }, { 'set-cookie': sessionCookie(req, null) })
@@ -276,6 +280,9 @@ async function handle(req, res) {
   const user = url.pathname.startsWith('/api/') ? auth.userOf(tokenOf(req)) : null
   if (url.pathname.startsWith('/api/') && !user) throw new HttpError(401, '请先登录')
   if (url.pathname === '/api/me') return send(res, 200, { user })
+  if (url.pathname === '/api/claim' && req.method === 'POST') {
+    return send(res, 200, { user: await auth.claim(user.id, await readJson(req, 4 * 1024)) })
+  }
   const st = user && /^\/api\/(parse|turns|summary|items|vocab)\b/.test(url.pathname) ? await storeOf(user.id) : null
 
   if (url.pathname === '/api/speech' && req.method === 'POST') {

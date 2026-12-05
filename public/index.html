@@ -463,6 +463,16 @@
     .auth-err { min-height: 18px; color: var(--red); font-size: 13px; margin: 2px 0 0; }
     .auth-card .actions { margin-top: 8px; }
     .auth-switch { display: block; margin: 14px auto 0; color: var(--blue); font-size: 13px; }
+    .auth-logo { display: flex; align-items: center; justify-content: center; gap: 4px; width: 56px; height: 56px; margin-bottom: 16px; border-radius: 18px; color: var(--on-blue); background: var(--blue); box-shadow: var(--shadow-blue); }
+    .auth-logo span { width: 4px; height: 14px; border-radius: 2px; background: currentColor; animation: wave 1.2s ease-in-out infinite; }
+    .auth-logo span:nth-child(2), .auth-logo span:nth-child(4) { height: 24px; animation-delay: .2s; }
+    .auth-logo span:nth-child(3) { height: 32px; animation-delay: .4s; }
+    @media (prefers-reduced-motion: reduce) { .auth-logo span { animation: none; } }
+    .auth-or { display: flex; align-items: center; gap: 10px; margin: 16px 0 12px; color: var(--muted); font-size: 12px; }
+    .auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+    .auth-guest { display: block; width: 100%; }
+    .account-tip { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 0 0 12px; }
+    .actions[hidden], .account-tip[hidden], #guestEntry[hidden] { display: none; }
     .account-name { font-size: 15px; color: var(--ink); margin: 0 0 4px; }
 
     .detail-meta { color: var(--muted); font-size: 13px; margin: -6px 0 14px; }
@@ -651,6 +661,8 @@
     <div class="sheet">
       <div class="sheet-head"><h3>账号</h3><button class="close" data-close aria-label="关闭">×</button></div>
       <p class="account-name" id="accountName"></p>
+      <p class="account-tip" id="guestTip" hidden>你在体验，没有注册。注册后日程会留下来，换手机、电脑也能登录；退出体验后就找不回来了。</p>
+      <div class="actions" id="guestActions" hidden><button class="btn primary" id="claimBtn">注册，保存我的日程</button></div>
       <div class="actions"><button class="btn ghost" id="vocabBtn">我的词库</button><button class="btn danger" id="logoutBtn">退出登录</button></div>
     </div>
   </div>
@@ -674,13 +686,18 @@
   <!-- 登录 / 注册 -->
   <section class="auth" id="auth" hidden>
     <form class="auth-card" id="authForm">
+      <div class="auth-logo" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
       <h2 id="authTitle">登录</h2>
-      <p>DayPlan · 每个人的日程各自分开</p>
+      <p id="authSub">DayPlan · 说一句话，记进日历</p>
       <input id="authName" name="username" autocomplete="username" placeholder="用户名" maxlength="20" required />
       <input id="authPass" name="password" type="password" autocomplete="current-password" placeholder="密码（至少 6 位）" maxlength="200" required />
       <div class="auth-err" id="authErr"></div>
       <div class="actions"><button class="btn primary" id="authSubmit">登录</button></div>
       <button type="button" class="auth-switch" id="authSwitch">没有账号？注册一个</button>
+      <div id="guestEntry">
+        <div class="auth-or">或者</div>
+        <button type="button" class="btn ghost auth-guest" id="guestBtn">先不注册，直接体验</button>
+      </div>
     </form>
   </section>
 
@@ -718,7 +735,7 @@
     // ---------- 数据：以服务器为准，本地只做缓存（打开时先显示上次的内容）----------
     // 缓存按用户分开（同一台设备换账号不会串）；登录前没有用户，什么都不显示
     const LEGACY = 'dayplan.items' // 旧版只存在本机，第一次连上服务器时上传
-    let me = null                  // { id, name }
+    let me = null                  // { id, name, guest? }
     let items = []
     const cacheKey = () => `dayplan.cache.${me.id}`
     const cache = () => { if (me) try { localStorage.setItem(cacheKey(), JSON.stringify(items)) } catch (_) {} }
@@ -983,8 +1000,10 @@
     }
 
     // ---------- 账号：登录 / 注册 / 退出 ----------
-    let signup = false
+    // login / signup / claim（游客注册，保留当前日程；可以返回）
+    let mode = 'login'
     function showAuth() {
+      setMode('login')
       me = null
       document.querySelectorAll('.backdrop.show').forEach((el) => el.classList.remove('show'))
       $('#auth').hidden = false
@@ -1001,21 +1020,47 @@
       render()
       sync()
     }
-    function setSignup(on) {
-      signup = on
-      $('#authTitle').textContent = $('#authSubmit').textContent = on ? '注册' : '登录'
-      $('#authSwitch').textContent = on ? '已有账号？去登录' : '没有账号？注册一个'
-      $('#authPass').autocomplete = on ? 'new-password' : 'current-password'
+    function setMode(m) {
+      mode = m
+      $('#authTitle').textContent = $('#authSubmit').textContent = { login: '登录', signup: '注册', claim: '注册' }[m]
+      $('#authSub').textContent = m === 'claim' ? '注册后，体验时记的日程都会留下' : 'DayPlan · 说一句话，记进日历'
+      $('#authSwitch').textContent = { login: '没有账号？注册一个', signup: '已有账号？去登录', claim: '先不注册，返回' }[m]
+      $('#authPass').autocomplete = m === 'login' ? 'current-password' : 'new-password'
+      $('#guestEntry').hidden = m === 'claim'
       $('#authErr').textContent = ''
     }
-    $('#authSwitch').onclick = () => setSignup(!signup)
+    $('#authSwitch').onclick = () => {
+      if (mode === 'claim') { $('#auth').hidden = true; setMode('login'); return }
+      setMode(mode === 'signup' ? 'login' : 'signup')
+    }
     $('#authForm').onsubmit = async (e) => {
       e.preventDefault()
       const btn = $('#authSubmit')
       btn.disabled = true
       try {
-        const { user } = await api(signup ? '/api/register' : '/api/login', { name: $('#authName').value.trim(), password: $('#authPass').value })
-        signedIn(user)
+        const body = { name: $('#authName').value.trim(), password: $('#authPass').value }
+        if (mode === 'claim') {
+          const { user } = await api('/api/claim', body)
+          me = user
+          $('#auth').hidden = true
+          $('#authPass').value = ''
+          setMode('login')
+          toast(`注册好了，以后用「${user.name}」登录`)
+        } else {
+          const { user } = await api(mode === 'signup' ? '/api/register' : '/api/login', body)
+          signedIn(user)
+        }
+      } catch (err) {
+        $('#authErr').textContent = err.message
+      } finally {
+        btn.disabled = false
+      }
+    }
+    $('#guestBtn').onclick = async () => {
+      const btn = $('#guestBtn')
+      btn.disabled = true
+      try {
+        signedIn((await api('/api/guest', {})).user)
       } catch (err) {
         $('#authErr').textContent = err.message
       } finally {
@@ -1023,10 +1068,20 @@
       }
     }
     $('#accountBtn').onclick = () => {
-      $('#accountName').textContent = me ? `当前账号：${me.name}` : ''
+      $('#accountName').textContent = !me ? '' : me.guest ? '当前：体验账号' : `当前账号：${me.name}`
+      $('#guestTip').hidden = $('#guestActions').hidden = !me?.guest
+      $('#logoutBtn').textContent = me?.guest ? '退出体验' : '退出登录'
       open('#accountSheet')
     }
+    $('#claimBtn').onclick = () => {
+      document.querySelectorAll('.backdrop.show').forEach((el) => el.classList.remove('show'))
+      setMode('claim')
+      $('#authName').value = $('#authPass').value = ''
+      $('#auth').hidden = false
+      $('#authName').focus()
+    }
     $('#logoutBtn').onclick = async () => {
+      if (me?.guest && !confirm('退出体验后，这次记的日程就找不回来了。确定退出吗？')) return
       try { await api('/api/logout', {}) } catch (_) {}
       try { localStorage.removeItem(cacheKey()) } catch (_) {}
       location.reload()

@@ -1,4 +1,4 @@
-// 账号：用户名 + 密码，开放注册。登录后发一个随机令牌放在 HttpOnly cookie 里，服务端只存它的哈希。
+// 账号：用户名 + 密码，开放注册；也可以不注册直接体验（游客账号，没有用户名密码，之后可以注册把数据留下）。登录后发一个随机令牌放在 HttpOnly cookie 里，服务端只存它的哈希。
 // 用户在 data/users.json，登录状态在 data/sessions.json；各人的日程在 data/u/<用户 id>/（server.mjs 管）。
 
 import { existsSync } from 'node:fs'
@@ -58,6 +58,7 @@ function limiter(max, windowMs) {
 }
 const loginFails = limiter(10, 15 * 60_000)
 const signups = limiter(5, 60 * 60_000)
+const guests = limiter(10, 60 * 60_000)
 
 export async function createAuth(dataDir, HttpError) {
   await mkdir(dataDir, { recursive: true })
@@ -69,7 +70,9 @@ export async function createAuth(dataDir, HttpError) {
   const saveUsers = makeSaver(usersFile, () => ({ users }))
   const saveSessions = makeSaver(sessionsFile, () => ({ sessions }))
 
-  const findByName = (name) => users.find((u) => u.name.toLowerCase() === name.toLowerCase())
+  // 游客没有用户名密码，不参与登录和重名检查
+  const findByName = (name) => users.find((u) => !u.guest && u.name.toLowerCase() === name.toLowerCase())
+  const pub = (u) => ({ id: u.id, name: u.name, ...(u.guest && { guest: true }) })
 
   function check(name, password) {
     name = String(name ?? '').trim()
@@ -98,7 +101,31 @@ export async function createAuth(dataDir, HttpError) {
       const user = { id: randomUUID(), name, ...(await hashPassword(password)), createdAt: Date.now() }
       users = [...users, user]
       await saveUsers()
-      return { user: { id: user.id, name: user.name }, token: await startSession(user) }
+      return { user: pub(user), token: await startSession(user) }
+    },
+
+    /** 不注册直接体验：建一个游客账号并登录 */
+    async guest(ip) {
+      if (guests.blocked(ip)) throw new HttpError(429, '体验太频繁，过一会儿再试')
+      if (users.length >= MAX_USERS) throw new HttpError(507, '人数已满')
+      guests.hit(ip)
+      const user = { id: randomUUID(), name: '游客', guest: true, createdAt: Date.now() }
+      users = [...users, user]
+      await saveUsers()
+      return { user: pub(user), token: await startSession(user) }
+    },
+
+    /** 游客注册：给当前账号设上用户名密码，日程原样留下 */
+    async claim(uid, body) {
+      const { name, password } = check(body.name, body.password)
+      const user = users.find((u) => u.id === uid)
+      if (!user?.guest) throw new HttpError(400, '已经注册过了')
+      if (findByName(name)) throw new HttpError(409, '这个用户名已经有人用了')
+      const { guest, ...rest } = user
+      const claimed = { ...rest, name, ...(await hashPassword(password)) }
+      users = users.map((u) => (u.id === uid ? claimed : u))
+      await saveUsers()
+      return pub(claimed)
     },
 
     async login(body, ip) {
@@ -111,7 +138,7 @@ export async function createAuth(dataDir, HttpError) {
         loginFails.hit(ip)
         throw new HttpError(401, '用户名或密码不对')
       }
-      return { user: { id: user.id, name: user.name }, token: await startSession(user) }
+      return { user: pub(user), token: await startSession(user) }
     },
 
     async logout(token) {
@@ -127,7 +154,7 @@ export async function createAuth(dataDir, HttpError) {
       const h = sha(token)
       const s = sessions.find((x) => x.h === h && x.exp > Date.now())
       const u = s && users.find((x) => x.id === s.uid)
-      return u ? { id: u.id, name: u.name } : null
+      return u ? pub(u) : null
     },
   }
 }
