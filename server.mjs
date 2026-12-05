@@ -122,9 +122,10 @@ function cleanTurn(t) {
     intent: str(t.intent, 40),
     understood: str(t.understood, 300),
     steps: (Array.isArray(t.steps) ? t.steps : []).slice(0, 20).map((st) => ({
-      label: str(st?.label, 20), detail: str(st?.detail, 400), state: str(st?.state, 10), ms: Number.isFinite(st?.ms) ? st.ms : null,
+      label: str(st?.label, 20), detail: str(st?.detail, 2000), state: str(st?.state, 10), ms: Number.isFinite(st?.ms) ? st.ms : null,
+      ...(Array.isArray(st?.show) ? { show: st.show.filter((id) => ID_RE.test(id)).slice(0, 60) } : {}),
     })),
-    result: str(t.result, 300),
+    result: str(t.result, 3000),
     outcome: str(t.outcome, 20),
   }
 }

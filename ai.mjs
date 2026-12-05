@@ -43,7 +43,7 @@ export function cleanItem(raw, today) {
 export const SYSTEM_PROMPT = `你是极简日历 DayPlan 的助手。用户说一句话，你把它变成对日历的操作，或者回答关于日历的问题。只输出一个 json 对象。
 
 ## 输出格式（json）
-{"understood":"一句话复述你理解的用户想做什么","actions":[操作…],"reply":"一句简短中文","sure":true,"question":""}
+{"understood":"一句话复述你理解的用户想做什么","actions":[操作…],"reply":"一句简短中文","show":[],"sure":true,"question":""}
 
 操作是下面四种之一，每个操作都可以加一个 "why"：一句话说依据（"你说的'明天的会'就是 #3"），改、打勾、删除必须写：
 - 新增：{"op":"create","item":{"kind":"plan|wait|done|idea","status":"confirmed|tentative","title":"标题","date":"YYYY-MM-DD","time":"HH:mm 或 null","endTime":"HH:mm 或 null","note":"补充信息或空字符串"}}
@@ -66,7 +66,12 @@ status（只对 plan 有意义，其余一律 confirmed）：
 - 要改、挪、打勾、取消已有的事（"把明天的会改到四点""跑步那条打勾""周五的报告不用交了"）→ 在【现有条目】里找到它，ref 填它的编号。ref 只能用列表里出现的编号；找不到对应的条目就不要编，在 reply 里说没找到。
 - "取消""不去了""删掉" → delete；"做完了""搞定了"说的是已有的计划 → complete。
 - "不对""改成""是周四不是周三"这类话，多半是在改【上一句】刚记下的条目（标了"←上一句"）：update 它，不要再新建一条。
-- 只是在问（"这周还有什么没做""明天几点开会"）→ actions 为空数组，在 reply 里根据【现有条目】回答，可以写两三句，只说列表里有的。
+- 让你（助手）现在就做的事不是日程：总结、整理、回顾、分析、汇总、生成报告、帮我看看 / 列一下 / 想想（"你帮我总结一下前面的""生成总结报告""帮我看看这周忙不忙"）→ actions 为空数组，直接在 reply 里根据【现有条目】（包括备注）做出来，可以用几行列表，show 填用到的条目。
+  只有用户说的是他自己要在某个时间做（"明天下午写总结报告""周五前交周报"）才是 plan。拿不准就当成让你做，回答，不要记成日程。
+- 只是在问（"这周还有什么没做""这个月有什么安排""明天几点开会"）→ actions 为空数组：
+  - show 填要给用户看的条目编号（数组，按时间先后），App 会按日期一条条列出来，日期、时间、标题都不用你在 reply 里重复。
+  - reply 只写一两句总结（"这个月还有 12 件没做，下周一最满，有 6 件"），不要逐条罗列，不要出现 # 编号。
+  - 问的是某一件事（"明天几点开会"）就直接在 reply 里答，show 填那一条。没有相关条目时 show 为空数组，reply 直接说。
 
 ## 粘贴的聊天记录（【输入方式】是"聊天记录"时）
 - "我"是用户本人；只提炼和用户有关的事：用户答应要做的 → plan；别人答应给用户的 → wait；说定的见面、会议 → plan（confirmed）；没说定的 → plan（tentative）。
@@ -215,10 +220,14 @@ export async function aiParse(ai, input) {
   const str = (v) => (typeof v === 'string' ? v.trim() : '')
   // 有操作被丢掉（编号是编的、字段不对）：模型的回复就不可信了
   const dropped = actions.length < raw.length
+  // 回答里要展示的条目：编号换成真实 id，编的编号丢掉
+  const show = [...new Set((Array.isArray(data.show) ? data.show : []).map((n) => ctx[Number(n) - 1]?.id).filter(Boolean))].slice(0, 60)
   return {
+    show,
     actions,
     understood: str(data.understood).slice(0, 200),
-    reply: dropped && !actions.length ? '没找到你说的那条，换个说法试试？' : str(data.reply).slice(0, 600),
+    // 编号是给模型用的，不该出现在给人看的话里
+    reply: dropped && !actions.length ? '没找到你说的那条，换个说法试试？' : str(data.reply).replace(/#\d+\s*/g, '').slice(0, 600),
     // 模型没明说有把握就当没把握；删除一律要确认
     sure: data.sure === true && !dropped && !actions.some((a) => a.op === 'delete'),
     question: str(data.question).slice(0, 200),

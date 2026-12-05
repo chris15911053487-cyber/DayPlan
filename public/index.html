@@ -307,6 +307,18 @@
     .md th, .md td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
     .md th { color: var(--muted); font-size: 12px; font-weight: 600; background: var(--surface-2); }
     .md tr:last-child td { border-bottom: 0; }
+    /* 回答里列出的条目：按日期分组 */
+    .ans { margin-top: 8px; }
+    .ans-day { display: flex; align-items: baseline; gap: 6px; margin: 10px 0 5px; font-size: 12.5px; font-weight: 700; color: var(--ink); }
+    .ans-day:first-child { margin-top: 2px; }
+    .ans-day small { color: var(--muted); font-size: 11.5px; font-weight: 600; }
+    .ans-day.today small { color: var(--blue); }
+    .ans-row { width: 100%; text-align: left; display: flex; align-items: center; gap: 10px; padding: 9px 11px; margin-bottom: 6px; border-radius: 11px; background: var(--surface-2); }
+    .ans-row .t { flex: none; width: 82px; font-size: 13px; font-weight: 650; color: var(--ink); }
+    .ans-row .t.allday { color: var(--muted); font-weight: 500; }
+    .ans-row .n { flex: 1; min-width: 0; font-size: 14px; line-height: 1.45; color: var(--ink); }
+    .ans-row.done .n { color: var(--muted); text-decoration: line-through; }
+    .ans-row .tag { margin-left: 0; }
     .proc { margin: -4px 0 12px; font-size: 13px; }
     .proc summary { color: var(--muted); cursor: pointer; }
     .proc .steps { margin-top: 6px; padding: 4px 12px; border-radius: 12px; background: var(--surface-2); }
@@ -845,9 +857,12 @@
         try {
           const prev = lastTurn && Date.now() - lastTurn.at < PREV_MS ? lastTurn : null
           return await api('/api/parse', { text, inputMode, today: todayKey(), time: nowTime(), prevText: prev?.text, prevIds: prev?.ids })
-        } catch (e) { console.warn(e) }
+        } catch (e) {
+          // 配了 AI 却出错（超时、断网）：不要悄悄改用本地规则——它只会把整句话记成一条计划
+          return { error: e.message || 'AI 没响应', actions: [] }
+        }
       }
-      // 本地规则只会新增，而且常常不准：一律让你确认
+      // 没配 AI：本地规则只会新增，而且常常不准，一律让你确认
       return { actions: [{ op: 'create', item: localParse(text) }], reply: '', sure: false, question: '', parseId: null, local: true }
     }
 
@@ -998,7 +1013,44 @@
       <li class="st ${esc(st.state)}"><i></i><div>
         <b>${esc(st.label)}</b>${st.ms != null && st.ms >= 100 ? `<small>${(st.ms / 1000).toFixed(1)} 秒</small>` : ''}
         ${st.detail ? (st.rich || st.label === '回答' ? `<div class="md">${mdLite(st.detail)}</div>` : `<p>${esc(st.detail)}</p>`) : ''}
+        ${st.show?.length ? answerList(st.show) : ''}
       </div></li>`).join('')
+
+    // ---------- 回答里的条目：按日期分组，一行一件，点了看详情 ----------
+    const shownItems = (ids) => ids.map((id) => items.find((i) => i.id === id)).filter(Boolean).sort(byTime)
+    const spanText = (i) => i.time ? i.time + (i.endTime ? '–' + i.endTime : '') : '全天'
+    function answerList(ids) {
+      const list = shownItems(ids), t = todayKey()
+      if (!list.length) return ''
+      let html = '', last = ''
+      for (const i of list) {
+        if (i.date !== last) {
+          const rel = dayLabel(i.date).split(' · ')[1]
+          html += `<div class="ans-day${i.date === t ? ' today' : ''}">${esc(shortDate(i.date))}${rel ? `<small>${esc(rel)}</small>` : ''}</div>`
+          last = i.date
+        }
+        const type = typeOf(i)
+        html += `<button class="ans-row${i.done ? ' done' : ''}" data-open="${i.id}">
+          <span class="t num${i.time ? '' : ' allday'}">${esc(spanText(i))}</span>
+          <span class="n">${esc(i.title)}</span>
+          ${type !== 'plan' ? `<span class="tag ${type}">${TYPES[type]}</span>` : ''}
+        </button>`
+      }
+      return `<div class="ans">${html}</div>`
+    }
+    /** 复制用：一天一段，一行一件 */
+    function answerPlain(ids) {
+      let out = [], last = ''
+      for (const i of shownItems(ids)) {
+        if (i.date !== last) { out.push(`${last ? '\n' : ''}${shortDate(i.date)}`); last = i.date }
+        out.push(`${spanText(i)}  ${i.title}${typeOf(i) !== 'plan' ? `（${TYPES[typeOf(i)]}）` : ''}`)
+      }
+      return out.join('\n')
+    }
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-open]')
+      if (b) openDetail(b.dataset.open)
+    })
 
     // ---------- 回答的排版和复制：模型常用 Markdown 表格、列表回答，这里只认这几种，先转义再排版 ----------
     const isRow = (l) => /^\s*\|.*\|\s*$/.test(l)
@@ -1074,7 +1126,10 @@
 
     /** 复制一句话的内容：回答就复制回答本身；其他复制原话 + 每一步 + 结果 */
     function turnText(t) {
-      if (t.outcome === 'answer') return mdPlain(t.result)
+      if (t.outcome === 'answer') {
+        const ids = t.steps.find((st) => st.show)?.show || []
+        return [mdPlain(t.result), answerPlain(ids)].filter(Boolean).join('\n\n')
+      }
       return [`「${t.text}」`, ...t.steps.filter((st) => st.detail).map((st) => `${st.label}：${mdPlain(st.detail)}`)].join('\n')
     }
 
@@ -1130,6 +1185,13 @@
       let r
       try { r = await parse(text, inputMode) } finally { setPhase('idle') }
       t.parseId = r.parseId
+      if (r.error) {
+        step(t, '理解意图', `AI 这次没响应（${r.error}），什么都没记`, 'warn')
+        return endTurn(t, 'failed', 'AI 没响应', [
+          { label: '按原话记一条', run: () => showReview([{ op: 'create', item: localParse(text) }], text, {}, [], t) },
+          { label: '重试', run: () => handleText(text, inputMode) },
+        ])
+      }
       // 要改的条目刚好在别的设备上被删了：这些操作作废
       const acts = r.actions.filter((a) => a.op === 'create' || items.some((i) => i.id === a.id))
       t.intent = intentOf(r.actions, inputMode)
@@ -1141,9 +1203,10 @@
         if (r.actions.length) { step(t, '对照日程', '要改的那条已经不在了', 'warn'); return endTurn(t, 'failed') }
         const answer = r.reply || '没听懂，换个说法试试？'
         step(t, '回答', answer)
+        if (r.show?.length) { t.steps[t.steps.length - 1].show = r.show; renderTurn() }
         // 模型当成提问了，其实是要记一笔：交给本地规则，进确认卡片（会记成"改过"）
         return endTurn(t, 'answer', answer, [
-          { label: '复制', run: () => copyText(mdPlain(answer)) },
+          { label: '复制', run: () => copyText(turnText(t)) },
           { label: '记成一条', run: () => showReview([{ op: 'create', item: localParse(text) }], text, { parseId: r.parseId }, [], t) },
         ])
       }
