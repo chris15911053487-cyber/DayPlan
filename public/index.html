@@ -1609,22 +1609,37 @@
           ],
         })
       }
-      // 晚上：今天没做完的；前几天过期的
+      // 晚上：今天的小结（做成了几件、还有几件没做完，可以直接挪到明天）；前几天过期的
       const undone = (test) => pending((i) => i.kind === 'plan' && test(i.date))
       if (now.getHours() >= 20) {
         const l = undone((d) => d === t)
-        if (l.length) out.push({ key: `tonight-${t}`, text: `今天还有 ${l.length} 件没做完，挪到明天？`, acts: [{ label: '挪到明天', run: () => move(l, addDays(t, 1), '明天') }] })
+        const todays = items.filter((i) => i.date === t)
+        const did = todays.filter((i) => i.kind === 'done' || (i.kind === 'plan' && i.done)).length
+        const acts = [
+          ...(caps.ai && todays.length ? [{ label: '看小结', run: () => openSummary({ from: t, to: t }, { auto: true }) }] : []),
+          ...(l.length ? [{ label: '挪到明天', run: () => move(l, addDays(t, 1), '明天') }] : []),
+        ]
+        const text = [did ? `今天做成了 ${did} 件` : '', l.length ? `还有 ${l.length} 件没做完` : ''].filter(Boolean).join('，')
+        if (acts.length) out.push({ key: `tonight-${t}`, text: `${text || `今天记了 ${todays.length} 件事`}，${caps.ai && todays.length ? '看看今天的小结？' : '挪到明天？'}`, acts })
       }
       const overdue = undone((d) => d < t && d >= addDays(t, -7))
       if (overdue.length) out.push({ key: `overdue-${t}`, text: `前几天有 ${overdue.length} 件计划没做完，挪到今天？`, acts: [{ label: '挪到今天', run: () => move(overdue, t, '今天') }] })
-      // 周日、周一：周回顾
+      // 周日：总结这一周（给自己看）；周一：上周的周报，先在后台写好再提醒
       const wd = fromKey(t).getDay()
-      if (caps.ai && (wd === 0 || wd === 1)) {
-        const week = wd === 0 ? mondayOf(t) : addDays(mondayOf(t), -7), end = addDays(week, 6)
-        const n = items.filter((i) => i.date >= week && i.date <= end).length
-        if (n >= 3) out.push({ key: `review-${week}`, text: `${wd === 0 ? '这周' : '上周'}记了 ${n} 件事，总结一下？`, acts: [{ label: '总结', run: () => openSummary({ from: week, to: end }, { auto: true }) }] })
-      }
       const skip = new Set(nudgedKeys())
+      if (caps.ai && wd === 0) {
+        const week = mondayOf(t), end = addDays(week, 6)
+        const n = items.filter((i) => i.date >= week && i.date <= end).length
+        if (n >= 3) out.push({ key: `review-${week}`, text: `这周记了 ${n} 件事，总结一下？`, acts: [{ label: '总结', run: () => openSummary({ from: week, to: end }, { auto: true }) }] })
+      }
+      if (caps.ai && wd === 1) {
+        const week = addDays(mondayOf(t), -7), end = addDays(week, 6), key = `report-${week}`
+        const n = items.filter((i) => i.date >= week && i.date <= end).length
+        const spec = { from: week, to: end, style: 'report' }
+        if (n >= 3 && !skip.has(key) && prewrite(spec) === 'ready') {
+          out.push({ key, text: '上周的周报写好了，要看看吗？', acts: [{ label: '看周报', run: () => openSummary(spec, { auto: true }) }] })
+        }
+      }
       return out.filter((n) => !skip.has(n.key)).slice(0, ASSIST_MAX)
     }
 
@@ -1665,6 +1680,19 @@
     }
     const rangeText = (from, to) => from === to ? shortDate(from) : `${shortDate(from)} – ${shortDate(to)}`
     let sum = null // { from, to, style, topic, keywords, ask, text, ids, busy }
+
+    /** 后台先写好（服务端会缓存，打开时直接拿到）；写好后刷新助手。返回 'ready' / 'writing' / 'failed' */
+    const prewritten = new Map()
+    function prewrite(spec) {
+      const key = `${me?.id}|${spec.from}|${spec.to}|${spec.style}`
+      if (!prewritten.has(key)) {
+        prewritten.set(key, 'writing')
+        api('/api/summary', { ...spec, today: todayKey() })
+          .then(() => { prewritten.set(key, 'ready'); renderAssist() })
+          .catch(() => prewritten.set(key, 'failed'))
+      }
+      return prewritten.get(key)
+    }
 
     function renderSumPick() {
       const named = ['today', 'week', 'lastweek', 'month', 'lastmonth'].find((n) => rangeOf(n).join() === `${sum.from},${sum.to}`)

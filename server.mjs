@@ -196,6 +196,10 @@ function cleanFinal(list) {
 
 const auth = await createAuth(cfg.dataDir, HttpError)
 
+// ---- 总结缓存：同一用户、同一范围和写法，用到的条目没变就直接用上次写的（助手会提前在后台写好周报）----
+const summaries = new Map()
+const SUMMARIES_MAX = 2000
+
 // ---- HTTP ----
 async function readJson(req, limit, tooLarge = '一次最长 60 秒') {
   let size = 0
@@ -316,12 +320,21 @@ async function handle(req, res) {
     const today = DATE_RE.test(body.today) ? body.today : new Date().toISOString().slice(0, 10)
     const picked = pickForSummary(st.items, spec)
     const str = (v, n) => String(v ?? '').trim().slice(0, n)
+    const ids = picked.list.map((i) => i.id)
+    const ask = str(body.ask, 500), previous = str(body.previous, 8000), instruction = str(body.instruction, 300)
+    // 只缓存点按钮、助手提醒这种没有原话的；说的话里可能带要求，改写更不能用旧的
+    const key = ask || previous ? null : [user.id, spec.from, spec.to, spec.style, spec.topic, spec.keywords.join('/')].join('|')
+    const sig = [today, ...[...picked.list, ...picked.after].map((i) => `${i.id}:${i.updatedAt}`)].join()
+    const hit = key && summaries.get(key)
+    if (hit?.sig === sig) return send(res, 200, { text: hit.text, ids })
     try {
-      const text = await aiSummary(cfg.ai, {
-        ...spec, ...picked, today,
-        ask: str(body.ask, 500), previous: str(body.previous, 8000), instruction: str(body.instruction, 300),
-      })
-      return send(res, 200, { text, ids: picked.list.map((i) => i.id) })
+      const text = await aiSummary(cfg.ai, { ...spec, ...picked, today, ask, previous, instruction })
+      if (key) {
+        summaries.delete(key)
+        summaries.set(key, { sig, text })
+        if (summaries.size > SUMMARIES_MAX) summaries.delete(summaries.keys().next().value)
+      }
+      return send(res, 200, { text, ids })
     } catch (err) {
       console.error('[summary]', err.message)
       throw new HttpError(502, '总结生成失败，再试一次')
