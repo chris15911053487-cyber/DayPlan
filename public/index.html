@@ -31,6 +31,9 @@
       --on-inverse: #ffffff;
       --shadow: 0 12px 36px rgba(37, 55, 93, .08);
       --shadow-blue: 0 14px 32px rgba(68, 117, 238, .32);
+      --mic-bg: #202535;
+      --mic-fg: #ffffff;
+      --mic-halo: rgba(32, 37, 53, .12);
     }
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
@@ -55,6 +58,9 @@
         --on-inverse: #1d2028;
         --shadow: 0 12px 36px rgba(0, 0, 0, .35);
         --shadow-blue: 0 14px 32px rgba(40, 80, 200, .4);
+        --mic-bg: #f0f2f7;
+        --mic-fg: #14161c;
+        --mic-halo: rgba(240, 242, 247, .14);
       }
     }
     :root[data-theme="dark"] {
@@ -63,6 +69,7 @@
       --on-blue: #ffffff; --green: #4cc196; --green-soft: #1d3a30; --violet: #b393e0; --violet-soft: #33284a;
       --red: #f0717f; --overlay: rgba(0, 0, 0, .55); --inverse: rgba(240, 242, 247, .94); --on-inverse: #1d2028;
       --shadow: 0 12px 36px rgba(0, 0, 0, .35); --shadow-blue: 0 14px 32px rgba(40, 80, 200, .4);
+      --mic-bg: #f0f2f7; --mic-fg: #14161c; --mic-halo: rgba(240, 242, 247, .14);
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -81,7 +88,7 @@
     .app {
       max-width: 460px;
       margin: 0 auto;
-      padding: 18px 16px calc(150px + env(safe-area-inset-bottom));
+      padding: 18px 16px calc(170px + env(safe-area-inset-bottom));
     }
 
     /* 月份标题 */
@@ -153,34 +160,45 @@
       background: linear-gradient(to top, var(--bg) 60%, transparent);
       pointer-events: none;
     }
-    .mic {
+    .dock-row { display: grid; grid-template-columns: 52px auto 52px; align-items: center; gap: 22px; }
+    .side-btn {
       pointer-events: auto;
-      width: 72px; height: 72px; border-radius: 50%;
+      width: 52px; height: 52px; border-radius: 50%;
       display: grid; place-items: center;
-      color: var(--on-blue); background: var(--blue); box-shadow: var(--shadow-blue);
-      transition: transform .15s, background .2s;
-      touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+      color: var(--ink-2); background: var(--surface); box-shadow: var(--shadow);
+      transition: opacity .2s;
+    }
+    .side-btn svg { width: 22px; height: 22px; }
+    .cancel-btn { visibility: hidden; opacity: 0; }
+    .dock.recording .cancel-btn { visibility: visible; opacity: 1; }
+    .dock.recording .type-btn, .dock.busy .type-btn { visibility: hidden; opacity: 0; }
+    .mic-wrap { position: relative; display: grid; place-items: center; width: 150px; height: 112px; }
+    .halo {
+      position: absolute; width: 88px; height: 88px; border-radius: 50%;
+      background: var(--mic-halo); opacity: 0;
+      transform: scale(var(--lv, 1.08)); transition: transform .1s, opacity .2s;
+    }
+    .dock.recording .halo { opacity: 1; }
+    .mic {
+      pointer-events: auto; position: relative;
+      width: 150px; height: 60px; border-radius: 30px;
+      display: grid; place-items: center;
+      color: var(--mic-fg); background: var(--mic-bg); box-shadow: var(--shadow);
+      transition: width .22s ease, height .22s ease, border-radius .22s ease, opacity .2s;
+      touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
     }
     .mic svg { width: 30px; height: 30px; }
-    .mic.recording { transform: scale(1.12); background: var(--red); }
-    .mic.busy { opacity: .6; }
-    .dock-hint { color: var(--muted); font-size: 12px; user-select: none; }
-
-    /* 录音浮层 */
-    .rec {
-      position: fixed; left: 50%; bottom: calc(150px + env(safe-area-inset-bottom)); z-index: 30;
-      transform: translateX(-50%);
-      min-width: 190px; padding: 16px 24px; border-radius: 20px;
-      display: none; flex-direction: column; align-items: center; gap: 8px;
-      color: var(--on-inverse); background: var(--inverse);
-      pointer-events: none;
-    }
-    .rec.show { display: flex; }
-    .rec.cancel { background: var(--red); color: var(--on-blue); }
-    .bars { display: flex; align-items: flex-end; gap: 4px; height: 30px; }
-    .bars span { width: 5px; border-radius: 3px; background: currentColor; opacity: .9; height: 15%; transition: height .1s; }
-    .rec-main { font-size: 14px; font-weight: 600; }
-    .rec-sub { font-size: 11px; opacity: .7; }
+    .dock.recording .mic, .dock.busy .mic { width: 88px; height: 88px; border-radius: 44px; }
+    .dock.busy .mic { opacity: .65; }
+    .wave { display: none; align-items: center; gap: 4px; height: 36px; }
+    .wave span { width: 4px; height: 20%; border-radius: 2px; background: currentColor; transition: height .1s; }
+    .dock.recording .wave, .dock.busy .wave { display: flex; }
+    .dock.recording .mic svg, .dock.busy .mic svg { display: none; }
+    .dock.busy .wave span { height: 50%; animation: wave .9s ease-in-out infinite; }
+    .dock.busy .wave span:nth-child(2n) { animation-delay: .15s; }
+    .dock.busy .wave span:nth-child(3n) { animation-delay: .3s; }
+    @keyframes wave { 50% { transform: scaleY(.35); } }
+    .dock-hint { color: var(--muted); font-size: 13px; user-select: none; }
 
     /* 底部弹层 */
     .backdrop {
@@ -277,20 +295,29 @@
     <div class="list" id="list"></div>
   </main>
 
-  <div class="dock">
-    <button class="mic" id="mic" aria-label="按住说话，轻点打字">
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect x="9" y="3" width="6" height="12" rx="3" stroke="currentColor" stroke-width="1.9"/>
-        <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
-      </svg>
-    </button>
-    <div class="dock-hint" id="dockHint">按住说话 · 轻点打字</div>
-  </div>
-
-  <div class="rec" id="rec">
-    <div class="bars" id="bars"><span></span><span></span><span></span><span></span><span></span></div>
-    <div class="rec-main" id="recMain">准备中…</div>
-    <div class="rec-sub num" id="recSub">稍等，提示「请说话」再开口</div>
+  <div class="dock" id="dock">
+    <div class="dock-row">
+      <button class="side-btn type-btn" id="typeBtn" aria-label="打字">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="2.5" y="5.5" width="19" height="13" rx="2.5" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M6.5 9.5h1m3 0h1m3 0h1m3 0h0M6.5 12.5h1m3 0h1m3 0h1m3 0h0M8.5 15.5h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <div class="mic-wrap">
+        <div class="halo"></div>
+        <button class="mic" id="mic" aria-label="点击说话">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="8.5" y="2.5" width="7" height="12" rx="3.5" stroke="currentColor" stroke-width="2.4"/>
+            <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+          <span class="wave" id="wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></span>
+        </button>
+      </div>
+      <button class="side-btn cancel-btn" id="cancelBtn" aria-label="取消录音">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="dock-hint num" id="dockHint">点击说话</div>
   </div>
 
   <!-- 打字 -->
@@ -427,7 +454,7 @@
         .sort((a, b) => (a.time || '99') .localeCompare(b.time || '99') || a.createdAt - b.createdAt)
       $('#dayCount').textContent = list.length ? `${list.length} 项` : ''
       if (!list.length) {
-        $('#list').innerHTML = `<div class="empty">这一天还空着<br>按住下面的麦克风，说一句就行</div>`
+        $('#list').innerHTML = `<div class="empty">这一天还空着<br>点一下下面的麦克风，说一句就行</div>`
         return
       }
       $('#list').innerHTML = list.map((i) => {
@@ -686,9 +713,8 @@
     // ---------- 录音（移植自 DayMate voice/recorder.ts：16k 单声道、裁静音、WAV）----------
     const RATE = 16000
     const MAX_MS = 60000     // 百度短语音上限 60 秒
-    const TAIL_MS = 300      // 松开后多录一点，最后一个字常常没说完
-    const MIN_MS = 500       // 短于此算轻点
-    const CANCEL_PX = 60     // 上滑超过此距离松开即取消
+    const TAIL_MS = 300      // 点完成后多录一点，最后一个字常常没说完
+    const MIN_MS = 500       // 短于此当误触
 
     async function startRecording() {
       let stream
@@ -780,67 +806,72 @@
       return btoa(bin)
     }
 
-    // ---------- 按住说话（移植自 DayMate useHoldToTalk）----------
-    const mic = $('#mic'), rec = $('#rec')
-    let phase = 'idle', holding = false, recording = null
-    let startY = 0, startAt = 0, cancelArmed = false, tick = null, maxTimer = null
+    // ---------- 点击说话：点一下开始，再点一下完成，✕ 取消 ----------
+    const dock = $('#dock'), mic = $('#mic'), hint = $('#dockHint')
+    const waveBars = [...document.querySelectorAll('#wave span')], WAVE_W = [0.35, 0.6, 0.85, 1, 0.85, 0.6, 0.35]
+    const IDLE_HINT = '点击说话'
+    let phase = 'idle'   // idle | starting | recording | recognizing
+    let recording = null, abortStart = null, startAt = 0, tick = null, maxTimer = null
 
     const voiceOk = () => caps.asr && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia
+    const clock = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 
-    function setOverlay(state) {
-      rec.classList.toggle('show', state !== 'hide')
-      rec.classList.toggle('cancel', cancelArmed)
-      mic.classList.toggle('recording', state !== 'hide')
+    function setPhase(p, text) {
+      phase = p
+      dock.classList.toggle('recording', p === 'starting' || p === 'recording')
+      dock.classList.toggle('busy', p === 'recognizing')
+      mic.setAttribute('aria-label', p === 'idle' ? '点击说话' : p === 'recognizing' ? '识别中' : '完成录音')
+      hint.textContent = text
+      if (p !== 'recording') { dock.style.removeProperty('--lv'); waveBars.forEach((b) => { b.style.height = '' }) }
     }
 
-    async function begin(y) {
-      if (phase !== 'idle' || holding) return
+    async function start() {
+      let aborted = false
+      abortStart = () => { aborted = true }
+      setPhase('starting', '准备中…稍等再开口')
       await capsReady
+      if (aborted) return
       if (!voiceOk()) {
+        abortStart = null; setPhase('idle', IDLE_HINT)
         if (caps.asr && !window.isSecureContext) toast('这里用不了麦克风（需要 HTTPS 或 localhost），先打字吧')
         return openTyping()
       }
-      holding = true; startY = y; cancelArmed = false; phase = 'recording'
-      $('#recMain').textContent = '准备中…'
-      $('#recSub').textContent = '稍等，提示「请说话」再开口'
-      setOverlay('show')
       let r
       try { r = await startRecording() } catch (e) {
-        holding = false; phase = 'idle'; setOverlay('hide')
+        abortStart = null
+        if (aborted) return
+        setPhase('idle', IDLE_HINT)
         toast(`${e.message}，先打字吧`); return openTyping()
       }
-      // 麦克风还没启动就松手了（或首次授权弹窗期间）：当成轻点
-      if (!holding) { r.cancel(); phase = 'idle'; setOverlay('hide'); return openTyping() }
+      abortStart = null
+      // 麦克风还没启动就点了取消/完成（或首次授权弹窗期间）
+      if (aborted) return r.cancel()
       recording = r; startAt = Date.now()
-      const bars = [...document.querySelectorAll('#bars span')], w = [0.5, 0.8, 1, 0.8, 0.5]
+      setPhase('recording', '0:00 · 再次点击以完成')
       tick = setInterval(() => {
         const el = Date.now() - startAt, left = Math.ceil((MAX_MS - 1000 - el) / 1000), lv = r.level()
-        bars.forEach((b, i) => { b.style.height = Math.max(15, Math.min(100, lv * 260 * w[i])) + '%' })
-        $('#recMain').textContent = cancelArmed ? '松开 取消' : '请说话'
-        $('#recSub').textContent = left <= 5 ? `${left} 秒后自动结束` : `${Math.floor(el / 1000)}″ · 松开结束 · 上滑取消`
+        dock.style.setProperty('--lv', (1.08 + Math.min(0.19, lv * 0.8)).toFixed(3))
+        waveBars.forEach((b, i) => { b.style.height = Math.max(14, WAVE_W[i] * Math.min(100, (0.3 + lv * 2.6) * 100)) + '%' })
+        hint.textContent = left <= 5 ? `${left} 秒后自动结束` : `${clock(el)} · 再次点击以完成`
       }, 100)
       maxTimer = setTimeout(() => finish(false), MAX_MS - 1000)
     }
 
-    function move(y) {
-      if (!holding) return
-      const armed = startY - y > CANCEL_PX
-      if (armed !== cancelArmed) { cancelArmed = armed; setOverlay('show'); $('#recMain').textContent = armed ? '松开 取消' : '请说话' }
+    function cancel() {
+      if (phase === 'starting') { abortStart?.(); abortStart = null; setPhase('idle', IDLE_HINT) }
+      else if (phase === 'recording') finish(true)
     }
 
-    async function finish(cancel) {
-      holding = false
+    async function finish(cancelled) {
       clearInterval(tick); clearTimeout(maxTimer)
       const r = recording; recording = null
-      setOverlay('hide'); cancelArmed = false
-      if (!r) { if (phase !== 'recording') phase = 'idle'; return }
-      const dur = Date.now() - startAt
-      if (cancel || dur < MIN_MS) {
-        r.cancel(); phase = 'idle'
-        if (!cancel) openTyping()
+      if (!r) return
+      if (cancelled || Date.now() - startAt < MIN_MS) {
+        r.cancel(); setPhase('idle', IDLE_HINT)
+        if (!cancelled) toast('太短了，再说一次')
         return
       }
-      phase = 'recognizing'; mic.classList.add('busy'); $('#dockHint').textContent = '识别中…'
+      setPhase('recognizing', '识别中…')
       try {
         const samples = await r.stop()
         const { text } = await api('/api/speech', { audio: toWavBase64(samples) })
@@ -849,18 +880,20 @@
       } catch (e) {
         toast(e.message || '语音识别失败')
       } finally {
-        phase = 'idle'; mic.classList.remove('busy'); $('#dockHint').textContent = '按住说话 · 轻点打字'
+        setPhase('idle', IDLE_HINT)
       }
     }
 
-    mic.addEventListener('pointerdown', (e) => { e.preventDefault(); mic.setPointerCapture?.(e.pointerId); begin(e.clientY) })
-    mic.addEventListener('pointermove', (e) => move(e.clientY))
-    mic.addEventListener('pointerup', () => { if (holding) finish(cancelArmed) })
-    mic.addEventListener('pointercancel', () => { if (holding) finish(true) })
-    mic.addEventListener('contextmenu', (e) => e.preventDefault())
-    // 键盘：空格按住说话
-    mic.addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.repeat) { e.preventDefault(); begin(0) } })
-    mic.addEventListener('keyup', (e) => { if (e.code === 'Space' && holding) finish(false) })
+    mic.addEventListener('click', () => {
+      if (phase === 'idle') start()
+      else if (phase === 'starting') cancel()
+      else if (phase === 'recording') finish(false)
+    })
+    $('#cancelBtn').addEventListener('click', cancel)
+    $('#typeBtn').addEventListener('click', () => openTyping())
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancel() })
+    // 切到后台就别再录了
+    document.addEventListener('visibilitychange', () => { if (document.hidden) cancel() })
 
     // 跨过零点时刷新"今天"
     let lastToday = todayKey()
